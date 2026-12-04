@@ -1,0 +1,203 @@
+{
+  "schema_version": "catalog-pipeline-directory-crosswalk-draft-0.1.0",
+  "decision_status": "proposed",
+  "statement": "Proposed, reviewable crosswalk from directory-repository records to the frozen builder v1 component kinds. It is not a v1 field, an accepted #40 decision, a source-use grant or a publication approval. Only exact and exact_inverse vocabulary rules are applied; proposed rules are reported but never applied.",
+  "builder_registry": {
+    "repository": "Pick-Your-AI/pick-your-ai-research",
+    "commit": "01608126652bd67bafd61763039a2e2d9ffaf8e1",
+    "path": "contracts/v1/schemas/component-registry.json",
+    "sha256": "cd60070e912a60504f605f2fd9f86c64520160cce7f4184c8ea200209c6b1918",
+    "contracts_v1_tree": "b1c4eaa4037f2a1e02103849064a947e758a2b40",
+    "kinds": [
+      "workload", "deployment_mode", "model_provider", "model", "context_policy",
+      "hosting_platform", "accelerator", "compute_profile", "inference_engine", "storage",
+      "data_source", "knowledge_base", "embedding_model", "vector_database", "rag_pipeline",
+      "agent_framework", "tool", "mcp_server", "memory_store", "integration",
+      "training_framework", "training_compute", "training_dataset", "fine_tuned_model",
+      "guardrail", "evaluation_suite", "deployment_target", "monitoring_stack", "cost_policy"
+    ],
+    "required_spec_fields": {
+      "training_dataset": ["data_source_refs", "data_classification"],
+      "evaluation_suite": ["metric_names", "mode"],
+      "data_source": ["source_type", "modalities", "classification"],
+      "knowledge_base": ["data_source_refs"],
+      "mcp_server": ["transport"],
+      "tool": ["protocol", "side_effect"],
+      "integration": ["integration_type"],
+      "model": ["provider_ref", "model_type", "modalities_in", "modalities_out", "context_window_tokens", "max_output_tokens", "access_modes", "model_formats"]
+    }
+  },
+  "sources": {
+    "datasets": {
+      "repository": "Pick-Your-AI/pick-your-ai-datasets",
+      "commit": "7b4622c874113367c0c4f4acbdd557ed44414c50",
+      "producer_status": "schema_published",
+      "record_globs": ["catalog/proposals/*.json", "examples/*.json"],
+      "schemas": [
+        {"record_shape": "dataset_record", "path": "schemas/dataset-record.schema.json", "schema_version": "0.1.0", "sha256": "b6abf6c3cc650715c98c1a46d38f871ae5ce746b1e3dd45729b747bf7e9b37b6"}
+      ]
+    },
+    "applications": {
+      "repository": "Pick-Your-AI/pick-your-ai-applications",
+      "commit": "96b3c6d8e504008eec63118183d0c169bba35171",
+      "producer_status": "schema_published",
+      "record_globs": ["data/applications/*.json", "data/pricing/*.json"],
+      "schemas": [
+        {"record_shape": "application_product", "path": "schemas/application.schema.json", "schema_version": "0.1.0", "sha256": "6174ccfee922848bd3535f86d712f73fe231d8b46a0c7ef59fa0adc4ce053808"},
+        {"record_shape": "application_price", "path": "schemas/pricing-record.schema.json", "schema_version": "0.1.0", "sha256": "b1f6097f8b8653577449ee51c60d77ebc6890878d1bf42df83aa37163a85f681"},
+        {"record_shape": "application_price_value", "path": "schemas/pricing.schema.json", "schema_version": null, "sha256": "1d7d9ad3d9ef33ba2ea38a7f1ec65c13b4854f048c0371ff38905105f5f2fa70"}
+      ]
+    },
+    "papers": {
+      "repository": "Pick-Your-AI/pick-your-ai-papers",
+      "commit": "12a9948799ed73e6efe468418e9d339dc5a1ff14",
+      "producer_status": "schema_published",
+      "record_globs": ["catalog/proposals/*.json"],
+      "schemas": [
+        {"record_shape": "scholarly_record", "path": "schemas/scholarly-record.schema.json", "schema_version": "0.1.0", "sha256": "5a0089cda242c762aef7bf59571214a9a42577efb32b50f3216d8c51db6dba3f"}
+      ]
+    },
+    "cloud-agents": {
+      "repository": "Pick-Your-AI/pick-your-ai-cloud-agents",
+      "commit": "093f4be2a1d011bb1b6ce5d32d6342b9b729fc75",
+      "producer_status": "no_producer_schema",
+      "record_globs": [],
+      "schemas": []
+    }
+  },
+  "kind_links": [
+    {"id": "DS-1", "source": "datasets", "selector": {"kind": "dataset", "category": "Training Corpus"}, "status": "candidate", "builder_kinds": ["training_dataset"], "pipeline_entity_kind": "dataset", "rationale": "A training corpus is the T5 training_dataset role; data_source_refs and data_classification are not carried by the directory record."},
+    {"id": "DS-2", "source": "datasets", "selector": {"kind": "dataset", "category": "Fine-tuning & Instruction"}, "status": "candidate", "builder_kinds": ["training_dataset"], "pipeline_entity_kind": "dataset", "rationale": "Fine-tuning and instruction data is the T5 training_dataset role."},
+    {"id": "DS-3", "source": "datasets", "selector": {"kind": "dataset", "category": "Evaluation Benchmark"}, "status": "ambiguous", "builder_kinds": ["training_dataset", "evaluation_suite"], "pipeline_entity_kind": "dataset", "rationale": "v1 evaluation_suite.dataset_refs point at training_dataset items, so an evaluation dataset may be either the referenced dataset or the suite itself."},
+    {"id": "DS-4", "source": "datasets", "selector": {"kind": "dataset", "category": "Retrieval & Embedding Corpus"}, "status": "ambiguous", "builder_kinds": ["data_source", "knowledge_base"], "pipeline_entity_kind": "dataset", "rationale": "Research CONTRACT_MAPPING defines data_source as a user knowledge source; a public retrieval corpus may be a data_source, a curated knowledge_base, or neither."},
+    {"id": "DS-5", "source": "datasets", "selector": {"kind": "dataset", "category": "Safety & Red-team"}, "status": "ambiguous", "builder_kinds": ["training_dataset", "evaluation_suite"], "pipeline_entity_kind": "dataset", "rationale": "Safety data may train a guardrail or define an evaluation gate; v1 guardrail has no dataset reference."},
+    {"id": "DS-6", "source": "datasets", "selector": {"kind": "dataset", "category": "Synthetic"}, "status": "undetermined", "builder_kinds": [], "pipeline_entity_kind": "dataset", "rationale": "The category describes data origin, not builder role."},
+    {"id": "DS-7", "source": "datasets", "selector": {"kind": "dataset", "category": "Domain/Specialized"}, "status": "undetermined", "builder_kinds": [], "pipeline_entity_kind": "dataset", "rationale": "The category describes subject scope, not builder role."},
+    {"id": "DS-8", "source": "datasets", "selector": {"kind": "benchmark"}, "status": "candidate", "builder_kinds": ["evaluation_suite"], "pipeline_entity_kind": "benchmark_suite", "rationale": "A benchmark defines an evaluation, not a measured result; metric_names and mode are not carried by the directory record."},
+    {"id": "AP-1", "source": "applications", "selector": {"entity_type": "application_product"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "application", "rationale": "Finished end-user applications have no frozen v1 component kind; a new kind requires an accepted #40 successor decision."},
+    {"id": "AP-2", "source": "applications", "selector": {"entity_type": "product_family"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "application", "rationale": "Grouping entity only."},
+    {"id": "AP-3", "source": "applications", "selector": {"entity_type": "application_release"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "application", "rationale": "A release is an application version, not a component."},
+    {"id": "AP-4", "source": "applications", "selector": {"entity_type": "application_offering"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "provider_offering", "rationale": "An offering is a plan or surface of an application; any component it exposes is linked through a claim rule instead."},
+    {"id": "AP-5", "source": "applications", "selector": {"entity_type": "application_feature"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "application", "rationale": "Feature of an application."},
+    {"id": "AP-6", "source": "applications", "selector": {"entity_type": "integration"}, "status": "ambiguous", "builder_kinds": ["integration", "tool"], "pipeline_entity_kind": "integration", "rationale": "Directory integrations are integrates_with targets of an application; v1 integration requires an integration_type and tool requires protocol and side_effect."},
+    {"id": "AP-7", "source": "applications", "selector": {"entity_type": "model"}, "status": "candidate", "builder_kinds": ["model"], "pipeline_entity_kind": "model_release", "rationale": "Model identity must be resolved through the T1 identity crosswalk before any projection."},
+    {"id": "AP-8", "source": "applications", "selector": {"entity_type": "vendor"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "organization", "rationale": "An application vendor is not a model_provider unless separately evidenced."},
+    {"id": "AP-9", "source": "applications", "selector": {"claim_field": "capability.mcp_server"}, "status": "candidate", "builder_kinds": ["mcp_server"], "pipeline_entity_kind": "mcp_server", "rationale": "A claimed MCP server can become a separate mcp_server candidate; transport is not a structured claim value."},
+    {"id": "AP-10", "source": "applications", "selector": {"entity_type": "application_price"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "cost_observation", "rationale": "Prices feed Pricebook and billing_class semantics owned by research #39, not a component kind."},
+    {"id": "PA-1", "source": "papers", "selector": {"record_shape": "scholarly_record"}, "status": "no_builder_kind", "builder_kinds": [], "pipeline_entity_kind": "paper", "rationale": "Papers are evidence and context; upstream research references give informational kind context only."},
+    {"id": "CA-1", "source": "cloud-agents", "selector": {}, "status": "blocked_no_producer", "builder_kinds": ["agent_framework", "hosting_platform", "mcp_server", "memory_store", "tool", "deployment_target"], "pipeline_entity_kind": "agent_framework", "rationale": "The repository publishes no record schema or records at the pinned commit; listed kinds are prospective targets only."}
+  ],
+  "vocabularies": {
+    "modality": {
+      "source": "datasets",
+      "target": "builder v1 spec_data_source.modalities / spec_workload.modalities",
+      "target_values": ["text", "image", "audio", "video", "structured"],
+      "rules": [
+        {"from": "Text", "to": "text", "match": "exact"},
+        {"from": "Image", "to": "image", "match": "exact"},
+        {"from": "Video", "to": "video", "match": "exact"},
+        {"from": "Speech & Audio", "to": "audio", "match": "proposed"},
+        {"from": "Tabular", "to": "structured", "match": "proposed"},
+        {"from": "Graph & Structured", "to": "structured", "match": "proposed"},
+        {"from": "Multimodal", "to": null, "match": "aggregate"},
+        {"from": "Code", "to": null, "match": "unmapped"},
+        {"from": "Time Series", "to": null, "match": "unmapped"},
+        {"from": "Geospatial", "to": null, "match": "unmapped"},
+        {"from": "Robotics", "to": null, "match": "unmapped"},
+        {"from": "Scientific", "to": null, "match": "unmapped"}
+      ]
+    },
+    "evidence_grade": {
+      "source": "applications",
+      "target": "research evidence grades / pipeline catalog-record evidence.class",
+      "target_values": ["Primary documentation", "Vendor claim", "Independent measurement", "Estimate"],
+      "rules": [
+        {"from": "primary_documentation", "to": "Primary documentation", "match": "exact"},
+        {"from": "vendor_claim", "to": "Vendor claim", "match": "exact"},
+        {"from": "independent_measurement", "to": "Independent measurement", "match": "exact"},
+        {"from": "estimate", "to": "Estimate", "match": "exact"}
+      ]
+    },
+    "value_status": {
+      "source": "applications",
+      "target": "pipeline field state (PR #114 draft and v0.1)",
+      "target_values": ["known", "unknown", "unsupported", "not_applicable"],
+      "rules": [
+        {"from": "known", "to": "known", "match": "exact"},
+        {"from": "unknown", "to": "unknown", "match": "exact"},
+        {"from": "not_applicable", "to": "not_applicable", "match": "exact"},
+        {"from": "not_disclosed", "to": "unknown", "match": "proposed"},
+        {"from": "disputed", "to": null, "match": "unmapped"},
+        {"from": "unsupported", "to": null, "match": "conflict"}
+      ]
+    },
+    "relation": {
+      "source": "datasets+applications",
+      "target": "pipeline relation (PR #114 draft and v0.1)",
+      "target_values": ["member_of", "offered_by", "runs_on", "supports", "evaluated_on", "derived_from", "cites", "supersedes", "documents"],
+      "rules": [
+        {"from": "derived_from", "to": "derived_from", "match": "exact"},
+        {"from": "superseded_by", "to": "supersedes", "match": "exact_inverse"},
+        {"from": "subset_of", "to": "member_of", "match": "proposed"},
+        {"from": "translated_from", "to": "derived_from", "match": "proposed"},
+        {"from": "mirrors", "to": null, "match": "unmapped"},
+        {"from": "evaluates_with", "to": "evaluated_on", "match": "proposed"},
+        {"from": "member_of", "to": "member_of", "match": "exact"},
+        {"from": "replaces", "to": "supersedes", "match": "exact"},
+        {"from": "replaced_by", "to": "supersedes", "match": "exact_inverse"},
+        {"from": "sold_by", "to": "offered_by", "match": "proposed"},
+        {"from": "fork_of", "to": "derived_from", "match": "proposed"},
+        {"from": "renamed_from", "to": null, "match": "unmapped"},
+        {"from": "integrates_with", "to": null, "match": "unmapped"},
+        {"from": "uses_model", "to": null, "match": "unmapped"},
+        {"from": "discontinued_successor", "to": null, "match": "unmapped"}
+      ]
+    },
+    "billing_class": {
+      "source": "applications",
+      "target": "builder v1 catalog-item.billing_class",
+      "target_values": ["free", "included", "metered", "unknown"],
+      "rules": [
+        {"from": "no_pricing_claim", "to": "unknown", "match": "exact"},
+        {"from": "unknown", "to": "unknown", "match": "exact"},
+        {"from": "contact_sales", "to": "unknown", "match": "proposed"},
+        {"from": "custom", "to": "unknown", "match": "proposed"},
+        {"from": "known:usage", "to": "metered", "match": "proposed"},
+        {"from": "known:zero", "to": "free", "match": "proposed"},
+        {"from": "known:recurring", "to": null, "match": "unmapped"},
+        {"from": "known:one_time", "to": null, "match": "unmapped"}
+      ]
+    }
+  },
+  "research_path_kinds": {
+    "repository": "Pick-Your-AI/pick-your-ai-research",
+    "verified_at_commit": "01608126652bd67bafd61763039a2e2d9ffaf8e1",
+    "paths": {
+      "research/T0-configuration/workload-use-case.md": ["workload"],
+      "research/T0-configuration/deployment-mode.md": ["deployment_mode"],
+      "research/T1-model-selection/model-provider.md": ["model_provider"],
+      "research/T1-model-selection/ai-model.md": ["model"],
+      "research/T1-model-selection/context-window.md": ["context_policy"],
+      "research/T2-infrastructure/hosting.md": ["hosting_platform", "storage"],
+      "research/T2-infrastructure/gpu-compute.md": ["accelerator", "compute_profile"],
+      "research/T2-infrastructure/inference-engine.md": ["inference_engine"],
+      "research/T3-knowledge-retrieval/knowledge-base.md": ["data_source", "knowledge_base"],
+      "research/T3-knowledge-retrieval/embedding-model.md": ["embedding_model"],
+      "research/T3-knowledge-retrieval/vector-database.md": ["vector_database"],
+      "research/T3-knowledge-retrieval/rag-retrieval.md": ["rag_pipeline"],
+      "research/T4-agents-integrations/agent-framework.md": ["agent_framework"],
+      "research/T4-agents-integrations/tools-apis.md": ["tool", "integration"],
+      "research/T4-agents-integrations/mcp-servers.md": ["mcp_server"],
+      "research/T4-agents-integrations/agent-memory.md": ["memory_store"],
+      "research/T5-training-fine-tuning/training-framework.md": ["training_framework"],
+      "research/T5-training-fine-tuning/training-compute.md": ["training_compute"],
+      "research/T5-training-fine-tuning/training-dataset.md": ["training_dataset"],
+      "research/T5-training-fine-tuning/fine-tuned-model.md": ["fine_tuned_model"],
+      "research/T6-deployment-operations/guardrails.md": ["guardrail"],
+      "research/T6-deployment-operations/evaluation.md": ["evaluation_suite"],
+      "research/T6-deployment-operations/deployment.md": ["deployment_target"],
+      "research/T6-deployment-operations/monitoring.md": ["monitoring_stack"],
+      "research/T6-deployment-operations/cost-estimate.md": ["cost_policy"]
+    }
+  }
+}

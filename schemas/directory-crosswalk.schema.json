@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/directory-crosswalk.schema.json",
+  "title": "Proposed directory-to-builder crosswalk, independent draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "decision_status", "statement", "builder_registry", "sources", "kind_links", "vocabularies", "research_path_kinds"],
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-directory-crosswalk-draft-0.1.0"},
+    "decision_status": {"const": "proposed"},
+    "statement": {"type": "string", "minLength": 1},
+    "builder_registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit", "path", "sha256", "contracts_v1_tree", "kinds", "required_spec_fields"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/repository"},
+        "commit": {"$ref": "#/$defs/sha1"},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "contracts_v1_tree": {"$ref": "#/$defs/sha1"},
+        "kinds": {"type": "array", "minItems": 29, "maxItems": 29, "uniqueItems": true, "items": {"$ref": "#/$defs/token"}},
+        "required_spec_fields": {
+          "type": "object",
+          "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/token"}}
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "commit", "producer_status", "record_globs", "schemas"],
+        "properties": {
+          "repository": {"$ref": "#/$defs/repository"},
+          "commit": {"$ref": "#/$defs/sha1"},
+          "producer_status": {"enum": ["schema_published", "no_producer_schema"]},
+          "record_globs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "schemas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["record_shape", "path", "schema_version", "sha256"],
+              "properties": {
+                "record_shape": {"$ref": "#/$defs/token"},
+                "path": {"type": "string", "minLength": 1},
+                "schema_version": {"type": ["string", "null"]},
+                "sha256": {"$ref": "#/$defs/sha256"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "kind_links": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "source", "selector", "status", "builder_kinds", "pipeline_entity_kind", "rationale"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Z]{2}-[0-9]+$"},
+          "source": {"type": "string", "minLength": 1},
+          "selector": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {"type": "string"},
+              "category": {"type": "string"},
+              "entity_type": {"type": "string"},
+              "claim_field": {"type": "string"},
+              "record_shape": {"type": "string"}
+            }
+          },
+          "status": {"enum": ["candidate", "ambiguous", "undetermined", "no_builder_kind", "blocked_no_producer"]},
+          "builder_kinds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/token"}},
+          "pipeline_entity_kind": {"$ref": "#/$defs/token"},
+          "rationale": {"type": "string", "minLength": 1}
+        },
+        "allOf": [
+          {"if": {"properties": {"status": {"const": "candidate"}}}, "then": {"properties": {"builder_kinds": {"minItems": 1, "maxItems": 1}}}},
+          {"if": {"properties": {"status": {"const": "ambiguous"}}}, "then": {"properties": {"builder_kinds": {"minItems": 2}}}},
+          {"if": {"properties": {"status": {"enum": ["undetermined", "no_builder_kind"]}}}, "then": {"properties": {"builder_kinds": {"maxItems": 0}}}}
+        ]
+      }
+    },
+    "vocabularies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "target", "target_values", "rules"],
+        "properties": {
+          "source": {"type": "string"},
+          "target": {"type": "string"},
+          "target_values": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "to", "match"],
+              "properties": {
+                "from": {"type": "string", "minLength": 1},
+                "to": {"type": ["string", "null"]},
+                "match": {"enum": ["exact", "exact_inverse", "proposed", "aggregate", "unmapped", "conflict"]}
+              },
+              "if": {"properties": {"match": {"enum": ["aggregate", "unmapped", "conflict"]}}},
+              "then": {"properties": {"to": {"type": "null"}}},
+              "else": {"properties": {"to": {"type": "string"}}}
+            }
+          }
+        }
+      }
+    },
+    "research_path_kinds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "verified_at_commit", "paths"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/repository"},
+        "verified_at_commit": {"$ref": "#/$defs/sha1"},
+        "paths": {
+          "type": "object",
+          "propertyNames": {"pattern": "^research/T[0-6][^/]*/[a-z0-9-]+\\.md$"},
+          "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/token"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "repository": {"type": "string", "pattern": "^Pick-Your-AI/[a-z0-9-]+$"},
+    "sha1": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "token": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+  }
+}
