@@ -27,6 +27,8 @@ DATASET_CATEGORIES = ["Training Corpus", "Fine-tuning & Instruction", "Evaluatio
                       "Retrieval & Embedding Corpus", "Safety & Red-team", "Synthetic", "Domain/Specialized"]
 DATASET_MODALITIES = ["Text", "Code", "Image", "Video", "Speech & Audio", "Multimodal", "Time Series",
                       "Tabular", "Geospatial", "Robotics", "Scientific", "Graph & Structured"]
+AGENT_ROLES = ["vendor_platform", "sdk_framework", "managed_runtime", "hosted_tool", "session_store",
+               "telemetry_service", "model_offering"]
 APP_ENTITY_TYPES = ["application_product", "product_family", "application_release", "application_offering",
                     "application_feature", "integration", "model", "vendor"]
 
@@ -51,6 +53,17 @@ def dataset(**changes):
     }
     record.update(changes)
     return record
+
+
+def platform(*elements):
+    return {"schema_version": "cloud-agents-agent-platform-draft-0.0.1", "record_id": "agent_platform.fictional",
+            "synthetic": True, "elements": list(elements)}
+
+
+def element(eid, role, status="evidenced", ref=None, **extra):
+    return {"element_id": eid, "role": role, "status": status, "research_catalog_ref": ref,
+            "evidence": [{"basis": "research_register", "register_id": "A1",
+                          "source_uri": "https://example.invalid/e"}] if status == "evidenced" else [], **extra}
 
 
 def claim(cid, field, value, status="known", fact_type="capability", subject="app:fictional", **extra):
@@ -91,6 +104,8 @@ class CrosswalkCoverageTests(unittest.TestCase):
             self.assertIn({"kind": "dataset", "category": category}, selectors)
         for entity_type in APP_ENTITY_TYPES:
             self.assertIn({"entity_type": entity_type}, selectors)
+        for role in AGENT_ROLES:
+            self.assertIn({"role": role}, selectors)
         terms = {name: {r["from"] for r in v["rules"]} for name, v in CROSSWALK["vocabularies"].items()}
         self.assertEqual(terms["modality"], set(DATASET_MODALITIES))
         self.assertEqual(terms["value_status"],
@@ -162,10 +177,38 @@ class LinkReportTests(unittest.TestCase):
         del broken["category"]
         self.assertEqual(self.link(broken)["status"], "quarantined")
 
-    def test_sources_without_producer_schema_are_quarantined(self):
-        report = self.link({"schema_version": "0.1.0", "record_id": "agent.x"}, source="cloud-agents")
+    def test_sources_without_accepted_producer_schema_are_quarantined(self):
+        record = platform(element("x.sdk", "sdk_framework"))
+        report = self.link(record, source="cloud-agents")
         self.assertEqual(report["status"], "quarantined")
+        self.assertIn("provisional, unaccepted", report["issues"][0])
+        self.crosswalk["sources"]["cloud-agents"]["producer_status"] = "no_producer_schema"
+        report = link_record(record, "cloud-agents", SCHEMA, crosswalk=self.crosswalk, allow_provisional=True)
         self.assertIn("publishes no record schema", report["issues"][0])
+
+    def test_provisional_agent_platform_preview_keeps_elements_apart(self):
+        ref = {"path": "catalog/proposals/f.json", "id": "agent_framework.f", "kind": "agent_framework",
+               "sha256": "0" * 64}
+        record = platform(element("x.vendor", "vendor_platform"), element("x.sdk", "sdk_framework", ref=ref),
+                          element("x.runtime", "managed_runtime"), element("x.hosted", "hosted_tool"),
+                          element("x.model", "model_offering", status="unknown", unknown_reason="none named"))
+        report = link_record(record, "cloud-agents", SCHEMA, crosswalk=self.crosswalk, allow_provisional=True)
+        self.assertIs(report["provisional"], True)
+        self.assertIs(report["publication_eligible"], False)
+        self.assertEqual(report["status"], "no_builder_kind")
+        self.assertEqual(report["subject_status"], {
+            "agent_platform.fictional": "no_builder_kind", "x.vendor": "no_builder_kind",
+            "x.sdk": "candidate", "x.runtime": "ambiguous", "x.hosted": "ambiguous"})
+        self.assertNotIn("x.model", report["builder_kind_candidates"])
+        self.assertTrue(any("x.model is unknown" in issue for issue in report["issues"]))
+        self.assertEqual([r["id"] for r in report["research_catalog_refs"]], ["agent_framework.f"])
+        for subject, kind in [("x.vendor", "model_provider"), ("x.model", "model"), ("x.runtime", "storage")]:
+            with self.subTest(subject=subject), self.assertRaises(DirectoryLinkError):
+                assert_kind(report, kind, subject=subject, crosswalk=self.crosswalk)
+        ref["kind"] = "tool"
+        conflict = link_record(record, "cloud-agents", SCHEMA, crosswalk=self.crosswalk, allow_provisional=True)
+        self.assertEqual(conflict["subject_status"]["x.sdk"], "conflict")
+        self.assertTrue(any("outside the crosswalk candidates" in issue for issue in conflict["issues"]))
 
     def test_application_product_has_no_kind_and_claims_derive_separate_subjects(self):
         record = application(
@@ -245,7 +288,7 @@ class PinnedRealInputTests(unittest.TestCase):
 
     def test_real_records_link_without_guessing(self):
         from check_directory_links import check
-        checkouts = {k: v for k, v in _checkouts().items() if k != "research"}
+        checkouts = {k: v for k, v in _checkouts().items() if k in {"datasets", "applications", "papers"}}
         reports = check(checkouts)
         by_source = {}
         for report in reports:
@@ -259,6 +302,26 @@ class PinnedRealInputTests(unittest.TestCase):
         self.assertEqual(app["pricing"]["billing_class"]["applied"], "unknown")
         self.assertTrue(all(r["synthetic"] for r in by_source["datasets"]),
                         "no real dataset record is published at the pinned commit")
+
+    @unittest.skipUnless("cloud-agents" in _checkouts(), "add cloud-agents to PYA_DIRECTORY_CHECKOUTS")
+    def test_provisional_agent_platform_records_quarantine_by_default(self):
+        from check_directory_links import check
+        checkout = {"cloud-agents": _checkouts()["cloud-agents"]}
+        spec = CROSSWALK["sources"]["cloud-agents"]["schemas"][0]
+        data = self.show("cloud-agents", CROSSWALK["sources"]["cloud-agents"]["commit"], spec["path"])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), spec["sha256"])
+        default = check(checkout)
+        self.assertEqual({r["status"] for r in default}, {"quarantined"})
+        preview = {r["record_id"]: r for r in check(checkout, allow_provisional=True)}
+        self.assertEqual(set(preview), {"agent_platform.openai-agents", "agent_platform.google-adk"})
+        for report in preview.values():
+            self.assertEqual(report["status"], "no_builder_kind")
+            self.assertNotIn("conflict", report["subject_status"].values())
+            for ref in report["research_catalog_refs"]:
+                self.assertIn(ref["kind"], report["builder_kind_candidates"][ref["subject"]])
+        self.assertEqual(preview["agent_platform.google-adk"]["subject_status"]["google.agent-runtime"], "ambiguous")
+        self.assertEqual(preview["agent_platform.openai-agents"]["builder_kind_candidates"]["openai.agents-sdk-python"],
+                         ["agent_framework"])
 
 
 if __name__ == "__main__":

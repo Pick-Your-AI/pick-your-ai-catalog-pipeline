@@ -21,7 +21,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from directory import link_record, load_crosswalk  # noqa: E402
+from directory import _shape, link_record, load_crosswalk  # noqa: E402
 
 
 def _git(checkout, *args):
@@ -36,7 +36,7 @@ def records_at(checkout, commit, globs):
             yield name, json.loads(_git(checkout, "show", f"{commit}:{name}"))
 
 
-def check(checkouts, commits=None, crosswalk=None):
+def check(checkouts, commits=None, crosswalk=None, allow_provisional=False):
     crosswalk = crosswalk or load_crosswalk()
     commits = commits or {}
     reports = []
@@ -44,12 +44,12 @@ def check(checkouts, commits=None, crosswalk=None):
         spec = crosswalk["sources"][source]
         commit = commits.get(source, spec["commit"])
         for path, record in records_at(checkout, commit, spec["record_globs"]):
-            shape = "dataset_record" if source == "datasets" else (
-                record.get("entity_type") if source == "applications" else "scholarly_record")
+            shape = _shape(source, record)
             pinned = next((s for s in spec["schemas"] if s["record_shape"] == shape), None)
             schema_bytes = _git(checkout, "show", f"{commit}:{pinned['path']}") if pinned else None
             reports.append(link_record(record, source, schema_bytes, crosswalk=crosswalk,
-                                       locator=f"{spec['repository']}@{commit}:{path}"))
+                                       locator=f"{spec['repository']}@{commit}:{path}",
+                                       allow_provisional=allow_provisional))
     return reports
 
 
@@ -68,13 +68,16 @@ def main(argv=None):
     parser.add_argument("--checkout", action="append", required=True, help="source=path")
     parser.add_argument("--commit", action="append", help="source=sha override")
     parser.add_argument("--full", action="store_true", help="print full reports")
+    parser.add_argument("--allow-provisional", action="store_true",
+                        help="preview records from provisional, unaccepted producer schemas")
     args = parser.parse_args(argv)
-    reports = check({k: Path(v) for k, v in _pairs(args.checkout).items()}, _pairs(args.commit))
+    reports = check({k: Path(v) for k, v in _pairs(args.checkout).items()}, _pairs(args.commit),
+                    allow_provisional=args.allow_provisional)
     if args.full:
         print(json.dumps(reports, indent=2, ensure_ascii=False))
     else:
         print(json.dumps([{key: r.get(key) for key in (
-            "locator", "synthetic", "status", "builder_kind_candidates", "issues")} for r in reports],
+            "locator", "synthetic", "provisional", "status", "builder_kind_candidates", "issues")} for r in reports],
             indent=2, ensure_ascii=False))
     return 0
 

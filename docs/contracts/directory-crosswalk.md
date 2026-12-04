@@ -4,7 +4,7 @@ Refs [CP-02.02 (#9)](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeli
 [CP-02.04 (#11)](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/11).
 
 The datasets, applications and papers directory repositories each publish their own `0.1.0` record
-schema. Those schemas are separate from the frozen builder contract v1. Their vocabularies differ:
+schema. The cloud-agents repository now has a provisional, unaccepted agent-platform producer draft. Those schemas are separate from the frozen builder contract v1. Their vocabularies differ:
 for example, dataset modalities use title case (`Text`, `Speech & Audio`) while builder v1 uses
 lowercase (`text`, `audio`). Applications also have a pricing model of their own. This draft records
 how directory records relate to the 29 frozen builder component kinds without changing any of those contracts.
@@ -51,7 +51,14 @@ how directory records relate to the 29 frozen builder component kinds without ch
 | Applications | `model` entity → candidate after T1 identity resolution | `model` |
 | Applications | known `capability.mcp_server` claim → separate derived subject, candidate | `mcp_server` |
 | Papers | scholarly record → no builder kind; `upstream_refs` give informational kind context | — |
-| Cloud agents | no record schema published → quarantined / blocked on producer | prospective only |
+| Cloud agents | any record → **quarantined** by default (provisional, unaccepted producer schema) | — |
+| Cloud agents (opt-in preview) | platform record and `vendor_platform` → no builder kind | — |
+| Cloud agents (opt-in preview) | `sdk_framework` → candidate, linked to existing research proposal | `agent_framework` |
+| Cloud agents (opt-in preview) | `session_store` → candidate, linked to existing research proposal | `memory_store` |
+| Cloud agents (opt-in preview) | `managed_runtime` → ambiguous | `hosting_platform` / `deployment_target` |
+| Cloud agents (opt-in preview) | `hosted_tool` → ambiguous | `tool` / `mcp_server` |
+| Cloud agents (opt-in preview) | `telemetry_service` → candidate | `monitoring_stack` |
+| Cloud agents (opt-in preview) | evidenced `model_offering` → candidate after T1 resolution; `unknown` elements → rejected | `model` |
 
 Real inputs observed with `scripts/check_directory_links.py` at the pinned commits:
 
@@ -63,6 +70,17 @@ Real inputs observed with `scripts/check_directory_links.py` at the pinned commi
 - The four paper proposals have no builder kind. Their research references give context kinds
   `training_dataset`, `evaluation_suite` and `fine_tuned_model`.
 - The datasets repository has no real records yet. Only its synthetic example was exercised.
+- The two provisional cloud-agents records (`agent_platform.openai-agents`, `agent_platform.google-adk`,
+  cloud-agents `7df74d422435abfe39370fac8369583eabb39751`) are quarantined by default. With
+  `--allow-provisional`, every element that names a research catalog proposal links to it rather than
+  creating a second item: `agent_framework.openai-agents-python`, `agent_framework.openai-agents-js`,
+  `agent_framework.google-adk-python` and the three `memory_store.*` session proposals. The proposal
+  kind always falls inside the crosswalk candidates; a mismatch would be reported as `conflict`. Google's
+  Agent Runtime, Cloud Run and GKE targets and OpenAI's hosted MCP tool are ambiguous. Both model
+  elements are `unknown` and link to nothing.
+
+The adapter treats a cloud-agents element's `research_catalog_ref` as an identity link to an existing
+research proposal (path, id, kind and sha256 at the pinned research commit). It is not a new projection.
 
 ## Relation to the pipeline record draft
 
@@ -86,8 +104,12 @@ governance with affected-owner review.
 4. Application value-status and relation semantics: `not_disclosed`, `disputed` and `unsupported`, plus
    `sold_by`, `fork_of`, `subset_of`, `translated_from` and `evaluates_with`.
 5. Application price → `billing_class` and Pricebook mapping (research #39).
-6. A producer schema for agent platforms in the cloud-agents repository.
+6. Acceptance of the provisional cloud-agents producer shape by its owners and by this receiving
+   repository, plus the `managed_runtime` and `hosted_tool` kind decisions (T2/T4/T6 owners). Until
+   then, the default stays quarantine.
 
 Run with `python -m unittest tests.test_directory_adapter -v`. For real inputs, set
-`PYA_DIRECTORY_CHECKOUTS=research=<path>,datasets=<path>,applications=<path>,papers=<path>`. Every
-checkout must already contain its pinned commit.
+`PYA_DIRECTORY_CHECKOUTS=research=<path>,datasets=<path>,applications=<path>,papers=<path>[,cloud-agents=<path>]`.
+Every checkout must already contain its pinned commit. The cloud-agents commit above is not on that
+repository's default branch yet. If it is rebased before merge, update `sources.cloud-agents.commit`;
+the schema sha256 pin is unaffected.

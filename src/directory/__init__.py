@@ -59,15 +59,20 @@ def _shape(source, record):
         return record.get("entity_type")
     if source == "papers":
         return "scholarly_record"
+    if source == "cloud-agents":
+        return "agent_platform_record"
     return None
 
 
-def _schema_gate(crosswalk, source, record, schema_bytes):
+def _schema_gate(crosswalk, source, record, schema_bytes, allow_provisional=False):
     spec = crosswalk["sources"].get(source)
     if spec is None:
         return None, [f"source {source!r} is not in the crosswalk"]
-    if spec["producer_status"] != "schema_published":
+    if spec["producer_status"] == "no_producer_schema":
         return None, [f"source {source!r} publishes no record schema at the pinned commit"]
+    if spec["producer_status"] == "provisional_unaccepted" and not allow_provisional:
+        return None, [f"source {source!r} has only a provisional, unaccepted producer schema; "
+                      "records stay quarantined until the producer and receiving owners accept it"]
     shape = _shape(source, record)
     pinned = next((s for s in spec["schemas"] if s["record_shape"] == shape), None)
     if pinned is None:
@@ -204,19 +209,46 @@ def _paper(crosswalk, record):
     return facts, {"research_kind_context": context}, links, pricing, [], []
 
 
-ADAPTERS = {"datasets": _dataset, "applications": _application, "papers": _paper}
+def _agent_platform(crosswalk, record):
+    facts = [{"subject": record["record_id"], "record_shape": "agent_platform_record"}]
+    issues, refs, links = [], [], []
+    for element in record["elements"]:
+        if element["status"] != "evidenced":
+            issues.append(f"element {element['element_id']} is unknown ({element['unknown_reason']}); "
+                          "no builder kind is linked")
+            continue
+        facts.append({"subject": element["element_id"], "role": element["role"]})
+        ref = element["research_catalog_ref"]
+        if ref:
+            refs.append({"subject": element["element_id"], **ref})
+        links += [{"url": item["source_uri"], "role": element["role"], "accessed_on": None,
+                   "availability": "not_recorded", "register_id": item.get("register_id")}
+                  for item in element["evidence"]]
+    pricing = {"state": "not_captured", "billing_class": {
+        "applied": "unknown", "reason": "the provisional platform record carries no price"}}
+    return facts, {"research_catalog_refs": refs}, links, pricing, [], issues
 
 
-def link_record(record, source, schema_bytes, *, crosswalk=None, locator=None):
-    """Return a fail-closed link report for one directory record."""
+ADAPTERS = {"datasets": _dataset, "applications": _application, "papers": _paper,
+            "cloud-agents": _agent_platform}
+
+
+def link_record(record, source, schema_bytes, *, crosswalk=None, locator=None, allow_provisional=False):
+    """Return a fail-closed link report for one directory record.
+
+    ``allow_provisional`` previews records from a provisional, unaccepted producer schema; the
+    report is then marked ``provisional`` and remains ineligible for publication.
+    """
     crosswalk = crosswalk or load_crosswalk()
     report = {"report_version": REPORT_VERSION, "crosswalk_version": crosswalk["schema_version"],
               "decision_status": "proposed", "publication_eligible": False, "source": source,
               "locator": locator, "record_id": record.get("record_id"),
               "synthetic": record.get("synthetic") is True}
-    pinned, problems = _schema_gate(crosswalk, source, record, schema_bytes)
+    pinned, problems = _schema_gate(crosswalk, source, record, schema_bytes, allow_provisional)
     if problems:
         return {**report, "status": "quarantined", "issues": problems, "kind_links": []}
+    if crosswalk["sources"][source]["producer_status"] == "provisional_unaccepted":
+        report["provisional"] = True
     report["pinned_schema"] = {"repository": crosswalk["sources"][source]["repository"],
                                "commit": crosswalk["sources"][source]["commit"], **pinned}
     try:
@@ -239,9 +271,15 @@ def link_record(record, source, schema_bytes, *, crosswalk=None, locator=None):
     status = subject_status.get(record.get("record_id"), "unmapped")
     if status == "unmapped":
         issues = issues + ["no crosswalk rule matches the record's own subject"]
+    research_refs = vocabulary.pop("research_catalog_refs", [])
+    for ref in research_refs:
+        if ref["kind"] not in candidates.get(ref["subject"], []):
+            subject_status[ref["subject"]] = "conflict"
+            issues = issues + [f"{ref['subject']}: research proposal {ref['id']} is kind {ref['kind']!r}, "
+                               "outside the crosswalk candidates"]
     all_kinds = sorted({k for kinds in candidates.values() for k in kinds})
     return {**report, "status": status, "subject_status": subject_status, "kind_links": kind_links,
-            "builder_kind_candidates": candidates,
+            "builder_kind_candidates": candidates, "research_catalog_refs": research_refs,
             "missing_required_spec_fields": _missing_required(crosswalk, all_kinds),
             "vocabulary": vocabulary, "links": links, "pricing": pricing,
             "relations": relations, "issues": issues}

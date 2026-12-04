@@ -36,7 +36,7 @@
         "properties": {
           "repository": {"$ref": "#/$defs/repository"},
           "commit": {"$ref": "#/$defs/sha1"},
-          "producer_status": {"enum": ["schema_published", "no_producer_schema"]},
+          "producer_status": {"enum": ["schema_published", "provisional_unaccepted", "no_producer_schema"]},
           "record_globs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
           "schemas": {
             "type": "array",
@@ -73,7 +73,8 @@
               "category": {"type": "string"},
               "entity_type": {"type": "string"},
               "claim_field": {"type": "string"},
-              "record_shape": {"type": "string"}
+              "record_shape": {"type": "string"},
+              "role": {"type": "string"}
             }
           },
           "status": {"enum": ["candidate", "ambiguous", "undetermined", "no_builder_kind", "blocked_no_producer"]},
