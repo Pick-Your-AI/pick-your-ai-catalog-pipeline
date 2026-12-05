@@ -26,6 +26,9 @@ how directory records relate to the 29 frozen builder component kinds without ch
 - The adapter applies only `exact` and `exact_inverse` vocabulary rules. A `proposed` rule is shown
   as `proposed` with a reason, and its `applied` value stays `null`. `aggregate`, `unmapped` and `conflict`
   terms are also left unapplied, and so is any term missing from the crosswalk.
+- Each relation retains its producer-side `target`. The optional meaning is explicit in `applied_edge`:
+  `A replaced_by B` yields `B supersedes A`, while `A replaces B` yields `A supersedes B`.
+  Unapplied terms have `applied_edge: null`; they are not assertions about a pair of records.
 - Records are pinned by **schema bytes**, not by version label. Datasets PR #90 keeps
   `schema_version: "0.1.0"` but changes `dataset-record.schema.json`. A record read against those
   bytes is `quarantined` until the crosswalk is re-reviewed against them.

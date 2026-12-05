@@ -135,6 +135,27 @@ class LinkReportTests(unittest.TestCase):
     def link(self, record, source="datasets", schema=SCHEMA):
         return link_record(record, source, schema, crosswalk=self.crosswalk)
 
+    def test_applied_relation_preserves_direction_for_both_producers(self):
+        for source, predicate, expected in (
+            ("datasets", "superseded_by", ("new", "supersedes", "old")),
+            ("datasets", "derived_from", ("old", "derived_from", "new")),
+            ("datasets", "subset_of", None),
+            ("applications", "replaced_by", ("new", "supersedes", "old")),
+            ("applications", "replaces", ("old", "supersedes", "new")),
+            ("applications", "integrates_with", None),
+        ):
+            with self.subTest(source=source, predicate=predicate):
+                if source == "datasets":
+                    record = dataset(record_id="old", relationships=[{"predicate": predicate, "object": "new"}])
+                else:
+                    record = application(relationships=[{"relation": predicate, "target_id": "new"}])
+                    record["record_id"] = "old"
+                relation = self.link(record, source)["relations"][0]
+                self.assertEqual(relation["target"], "new")  # producer-side target
+                edge = relation.get("applied_edge")
+                actual = (edge["subject"], edge["predicate"], edge["object"]) if edge else None
+                self.assertEqual(actual, expected)
+
     def test_dataset_categories_resolve_to_explicit_statuses(self):
         expected = {"Training Corpus": ("candidate", ["training_dataset"]),
                     "Evaluation Benchmark": ("ambiguous", ["evaluation_suite", "training_dataset"]),

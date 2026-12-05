@@ -111,6 +111,15 @@ def _missing_required(crosswalk, kinds):
     return {kind: list(required.get(kind, [])) for kind in kinds if required.get(kind)}
 
 
+def _relation(crosswalk, subject, predicate, target):
+    term = map_term(crosswalk, "relation", predicate)
+    edge = None
+    if term["applied"] is not None:
+        left, right = (target, subject) if term["match"] == "exact_inverse" else (subject, target)
+        edge = {"subject": left, "predicate": term["applied"], "object": right}
+    return {"target": target, **term, "applied_edge": edge}
+
+
 def _dataset(crosswalk, record):
     facts = [{"subject": record["record_id"], "kind": record["kind"], "category": record["category"]}]
     if record["kind"] == "benchmark":
@@ -121,7 +130,7 @@ def _dataset(crosswalk, record):
     access = record["rights"]["access_classification"]
     pricing = {"state": "not_modeled", "billing_class": {
         "applied": "unknown", "reason": f"dataset records carry no price; access classification is {access!r}"}}
-    relations = [{"target": r["object"], **map_term(crosswalk, "relation", r["predicate"])}
+    relations = [_relation(crosswalk, record["record_id"], r["predicate"], r["object"])
                  for r in record["relationships"]]
     return facts, vocabulary, links, pricing, relations, []
 
@@ -155,7 +164,7 @@ def _application(crosswalk, record):
               for c in claims if map_term(crosswalk, "value_status", c["value_status"])["applied"] is None]
     pricing_claims = [c for c in claims if c["fact_type"] == "pricing"]
     pricing = _pricing(crosswalk, pricing_claims)
-    relations = [{"target": r["target_id"], **map_term(crosswalk, "relation", r["relation"])}
+    relations = [_relation(crosswalk, product, r["relation"], r["target_id"])
                  for r in record.get("relationships", [])]
     return facts, vocabulary, links, pricing, relations, issues + [
         f"claim {cid} records explicit negative evidence for specific locators only" for cid in negative]
