@@ -111,13 +111,15 @@ def _missing_required(crosswalk, kinds):
     return {kind: list(required.get(kind, [])) for kind in kinds if required.get(kind)}
 
 
-def _relation(crosswalk, subject, predicate, target):
+def _relation(crosswalk, subject, predicate, target, **provenance):
     term = map_term(crosswalk, "relation", predicate)
     edge = None
     if term["applied"] is not None:
         left, right = (target, subject) if term["match"] == "exact_inverse" else (subject, target)
         edge = {"subject": left, "predicate": term["applied"], "object": right}
-    return {"target": target, **term, "applied_edge": edge}
+    return {"target": target,
+            "raw_edge": {"subject": subject, "predicate": predicate, "object": target},
+            **provenance, **term, "applied_edge": edge}
 
 
 def _dataset(crosswalk, record):
@@ -130,7 +132,8 @@ def _dataset(crosswalk, record):
     access = record["rights"]["access_classification"]
     pricing = {"state": "not_modeled", "billing_class": {
         "applied": "unknown", "reason": f"dataset records carry no price; access classification is {access!r}"}}
-    relations = [_relation(crosswalk, record["record_id"], r["predicate"], r["object"])
+    relations = [_relation(crosswalk, record["record_id"], r["predicate"], r["object"],
+                           **({"source_id": r["source_id"]} if "source_id" in r else {}))
                  for r in record["relationships"]]
     return facts, vocabulary, links, pricing, relations, []
 
@@ -164,8 +167,16 @@ def _application(crosswalk, record):
               for c in claims if map_term(crosswalk, "value_status", c["value_status"])["applied"] is None]
     pricing_claims = [c for c in claims if c["fact_type"] == "pricing"]
     pricing = _pricing(crosswalk, pricing_claims)
-    relations = [_relation(crosswalk, product, r["relation"], r["target_id"])
-                 for r in record.get("relationships", [])]
+    relations = []
+    for r in record.get("relationships", []):
+        evidence = {}
+        if "claim_ids" in r:
+            if not isinstance(r["claim_ids"], list):
+                raise TypeError("relationship claim_ids must be an array")
+            evidence["claim_ids"] = r["claim_ids"].copy()
+        if "target_entity_type" in r:
+            evidence["target_entity_type"] = r["target_entity_type"]
+        relations.append(_relation(crosswalk, product, r["relation"], r["target_id"], **evidence))
     return facts, vocabulary, links, pricing, relations, issues + [
         f"claim {cid} records explicit negative evidence for specific locators only" for cid in negative]
 
