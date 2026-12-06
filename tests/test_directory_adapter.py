@@ -128,12 +128,98 @@ class CrosswalkCoverageTests(unittest.TestCase):
         self.assertEqual(map_term(CROSSWALK, "relation", "superseded_by")["applied"], "supersedes")
 
 
+RELATION_CASES = (
+    ("datasets", {"predicate": "superseded_by", "object": "dataset:new", "source_id": "source:one"},
+     ("dataset:new", "supersedes", "dataset:old")),
+    ("datasets", {"predicate": "derived_from", "object": "dataset:new", "source_id": "source:two"},
+     ("dataset:old", "derived_from", "dataset:new")),
+    ("datasets", {"predicate": "subset_of", "object": "dataset:new", "source_id": "source:three"}, None),
+    ("applications", {"relation": "replaced_by", "target_id": "app:new",
+                      "target_entity_type": "application_product", "claim_ids": ["claim:one"]},
+     ("app:new", "supersedes", "app:old")),
+    ("applications", {"relation": "replaces", "target_id": "app:new",
+                      "target_entity_type": "application_product", "claim_ids": ["claim:two"]},
+     ("app:old", "supersedes", "app:new")),
+    ("applications", {"relation": "integrates_with", "target_id": "integration:new",
+                      "target_entity_type": "integration", "claim_ids": ["claim:three"]}, None),
+)
+
+
 class LinkReportTests(unittest.TestCase):
     def setUp(self):
         self.crosswalk = fictional_crosswalk()
 
     def link(self, record, source="datasets", schema=SCHEMA):
         return link_record(record, source, schema, crosswalk=self.crosswalk)
+
+    def test_applied_relation_preserves_direction_for_both_producers(self):
+        for source, relationship, expected in RELATION_CASES:
+            predicate = relationship.get("predicate", relationship.get("relation"))
+            with self.subTest(source=source, predicate=predicate):
+                if source == "datasets":
+                    record = dataset(record_id="dataset:old", relationships=[relationship])
+                else:
+                    record = application(relationships=[relationship])
+                    record["record_id"] = "app:old"
+                relation = self.link(record, source)["relations"][0]
+                target = relationship.get("object", relationship.get("target_id"))
+                self.assertEqual(relation["raw_edge"], {
+                    "subject": record["record_id"], "predicate": predicate, "object": target})
+                edge = relation.get("applied_edge")
+                actual = (edge["subject"], edge["predicate"], edge["object"]) if edge else None
+                self.assertEqual(actual, expected)
+                if source == "datasets":
+                    self.assertEqual(relation["source_id"], relationship["source_id"])
+                    self.assertNotIn("claim_ids", relation)
+                    self.assertNotIn("target_entity_type", relation)
+                else:
+                    self.assertEqual(relation["claim_ids"], relationship["claim_ids"])
+                    self.assertEqual(relation["target_entity_type"], relationship["target_entity_type"])
+                    self.assertNotIn("source_id", relation)
+
+    def test_same_dataset_edge_keeps_each_original_source_reference(self):
+        relationships = [
+            {"predicate": "derived_from", "object": "dataset:new", "source_id": "source:first"},
+            {"predicate": "derived_from", "object": "dataset:new", "source_id": "source:second"},
+        ]
+        relations = self.link(dataset(record_id="dataset:old", relationships=relationships))["relations"]
+        self.assertEqual([relation["source_id"] for relation in relations], ["source:first", "source:second"])
+        self.assertEqual(relations[0]["raw_edge"], relations[1]["raw_edge"])
+        self.assertEqual(relations[0]["applied_edge"], relations[1]["applied_edge"])
+
+    def test_same_application_edge_keeps_each_original_claim_reference(self):
+        relationships = [
+            {"relation": "replaced_by", "target_id": "app:new",
+             "target_entity_type": "application_product", "claim_ids": ["claim:first"]},
+            {"relation": "replaced_by", "target_id": "app:new",
+             "target_entity_type": "application_release", "claim_ids": ["claim:second"]},
+        ]
+        relations = self.link(application(relationships=relationships), "applications")["relations"]
+        self.assertEqual([relation["claim_ids"] for relation in relations],
+                         [["claim:first"], ["claim:second"]])
+        self.assertEqual([relation["target_entity_type"] for relation in relations],
+                         ["application_product", "application_release"])
+        self.assertEqual(relations[0]["raw_edge"], relations[1]["raw_edge"])
+        self.assertEqual(relations[0]["applied_edge"], relations[1]["applied_edge"])
+
+    def test_malformed_claim_ids_do_not_turn_into_new_references(self):
+        for malformed in ("claim:first", {"claim:first": True}):
+            with self.subTest(malformed=malformed):
+                record = application(relationships=[{
+                    "relation": "replaced_by", "target_id": "app:new",
+                    "target_entity_type": "application_product", "claim_ids": malformed}])
+                report = self.link(record, "applications")
+                self.assertEqual(report["status"], "quarantined")
+                self.assertNotIn("relations", report)
+
+    def test_legacy_relationship_without_evidence_does_not_fabricate_references(self):
+        dataset_relation = self.link(dataset(relationships=[
+            {"predicate": "derived_from", "object": "dataset:new"}]))["relations"][0]
+        application_relation = self.link(application(relationships=[
+            {"relation": "replaces", "target_id": "app:new"}]), "applications")["relations"][0]
+        self.assertNotIn("source_id", dataset_relation)
+        self.assertNotIn("claim_ids", application_relation)
+        self.assertNotIn("target_entity_type", application_relation)
 
     def test_dataset_categories_resolve_to_explicit_statuses(self):
         expected = {"Training Corpus": ("candidate", ["training_dataset"]),
@@ -302,6 +388,31 @@ class PinnedRealInputTests(unittest.TestCase):
         self.assertEqual(app["pricing"]["billing_class"]["applied"], "unknown")
         self.assertTrue(all(r["synthetic"] for r in by_source["datasets"]),
                         "no real dataset record is published at the pinned commit")
+
+    def test_relationship_subobjects_validate_against_exact_pinned_schemas(self):
+        dataset_spec = CROSSWALK["sources"]["datasets"]
+        dataset_schema = json.loads(self.show("datasets", dataset_spec["commit"],
+                                              dataset_spec["schemas"][0]["path"]))
+        dataset_relationship = dataset_schema["properties"]["relationships"]["items"]
+        application_spec = CROSSWALK["sources"]["applications"]
+        application_schema_bytes = self.show("applications", application_spec["commit"],
+                                             application_spec["schemas"][0]["path"])
+        application_schema = json.loads(application_schema_bytes)
+        application_relationship = application_schema["$defs"]["relationship"]
+
+        schemas = {"datasets": dataset_relationship, "applications": application_relationship}
+        for source, relationship, _ in RELATION_CASES:
+            with self.subTest(source=source, relationship=relationship):
+                self.assertEqual(list(Draft202012Validator(schemas[source]).iter_errors(relationship)), [])
+
+        path = "data/applications/immaculate-sdk-agent-builder.json"
+        record = json.loads(self.show("applications", application_spec["commit"], path))
+        for relationship in record["relationships"]:
+            self.assertEqual(list(Draft202012Validator(application_relationship).iter_errors(relationship)), [])
+        report = link_record(record, "applications", application_schema_bytes, locator=path)
+        self.assertEqual(report["relations"][0]["claim_ids"], record["relationships"][0]["claim_ids"])
+        self.assertEqual(report["relations"][0]["target_entity_type"],
+                         record["relationships"][0]["target_entity_type"])
 
     @unittest.skipUnless("cloud-agents" in _checkouts(), "add cloud-agents to PYA_DIRECTORY_CHECKOUTS")
     def test_provisional_agent_platform_records_quarantine_by_default(self):

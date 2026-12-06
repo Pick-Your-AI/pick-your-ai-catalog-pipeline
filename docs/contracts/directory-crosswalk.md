@@ -26,6 +26,20 @@ how directory records relate to the 29 frozen builder component kinds without ch
 - The adapter applies only `exact` and `exact_inverse` vocabulary rules. A `proposed` rule is shown
   as `proposed` with a reason, and its `applied` value stays `null`. `aggregate`, `unmapped` and `conflict`
   terms are also left unapplied, and so is any term missing from the crosswalk.
+- Each relation retains its producer-side `target` for compatibility and records the complete producer
+  direction in `raw_edge` (`subject`, producer `predicate`, `object`). The optional normalized meaning is
+  separate in `applied_edge`: `A replaced_by B` yields raw `A replaced_by B` and normalized
+  `B supersedes A`, while `A replaces B` yields raw `A replaces B` and normalized `A supersedes B`.
+  Unapplied terms have `applied_edge: null`; their `raw_edge` only reports producer input and is not a
+  verified assertion.
+- Relation evidence stays on the individual relation report. Dataset input `relationships[].source_id`
+  is emitted as relation `source_id`. Application input `relationships[].claim_ids` and
+  `relationships[].target_entity_type` are emitted at those same top-level relation-report field names.
+  For example, two `A derived_from B` dataset inputs with `source:first` and `source:second` produce two
+  reports with identical `raw_edge`/`applied_edge` but distinct `source_id` values. These identifiers
+  identify the producer input supporting each relationship; they do not make the relationship verified,
+  approved or publication-eligible. If a legacy unit fixture omits an evidence field, the report omits it
+  too rather than inventing an ID or an empty evidence list.
 - Records are pinned by **schema bytes**, not by version label. Datasets PR #90 keeps
   `schema_version: "0.1.0"` but changes `dataset-record.schema.json`. A record read against those
   bytes is `quarantined` until the crosswalk is re-reviewed against them.
