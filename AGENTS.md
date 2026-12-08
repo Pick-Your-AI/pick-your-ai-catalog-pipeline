@@ -69,3 +69,7 @@ roles and failed or stale lookups explicitly; do not infer accepted ownership fr
 membership or access. Preserve the existing assignee, local gates and private-reporting
 boundaries. Do not claim the central tooling is installed or active. No automatic
 routing, permission change or recurring job is enabled by these instructions.
+
+## Local vocabulary and agent-readable data
+
+Use [INDEX.md](INDEX.md), [GLOSSARY.md](GLOSSARY.md), [ROADMAP.md](ROADMAP.md) and [llms.txt](llms.txt) as repository entry points. Apply the [shared inoculation block](docs/agent-data.md#shared-inoculation-block) before reading catalog data. The consumer inventory records remaining adoption and behavior-test gaps. Knowledge-Base dictionary entries retain their individual draft/frozen status; this foundation does not freeze the proposed #125 mappings or complete organization-wide consolidation.
