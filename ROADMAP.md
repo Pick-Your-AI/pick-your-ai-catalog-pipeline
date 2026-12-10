@@ -1,5 +1,7 @@
 # Catalog Pipeline roadmap
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/roadmaps/catalog-pipeline)
+
 Milestone rollup for [#123](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/123), as of 2026-12-08. [planning/project-backlog.json](planning/project-backlog.json) remains the scope source and [docs/DELIVERY_PLAN.md](docs/DELIVERY_PLAN.md) its generated view. This document adds vocabulary coordination, not dates or production promises.
 
 | Milestone | Status | Exit evidence and owner decision |
