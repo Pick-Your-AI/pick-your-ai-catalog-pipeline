@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/synthetic/schemas/publication-projection.schema.json",
+  "title": "Field-level publication projection (synthetic draft, CP-03.03)",
+  "description": "The permitted subset of one record for one release channel, with the notices it must carry. A draft proposal. A synthetic projection never satisfies a real publication gate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "channel", "record_id", "as_of", "fields", "withheld", "notices"],
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-publication-projection-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "channel": {"enum": ["public_web_display", "browser_bundled_json", "downloadable_export", "api_delivery"]},
+    "record_id": {"type": "string", "minLength": 1},
+    "as_of": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "value", "decision_refs"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "value": {},
+          "decision_refs": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "array", "minItems": 2, "maxItems": 2,
+              "prefixItems": [{"type": "string"}, {"type": "integer", "minimum": 1}]
+            }
+          }
+        }
+      }
+    },
+    "withheld": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "reasons"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        }
+      }
+    },
+    "notices": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["decision_id", "notice_id", "credit", "link", "license", "change_indication"],
+        "properties": {
+          "decision_id": {"type": "string", "minLength": 1},
+          "notice_id": {"type": "string", "minLength": 1},
+          "credit": {"type": "string", "minLength": 1},
+          "link": {"type": "string", "pattern": "^https://"},
+          "license": {"type": "string", "minLength": 1},
+          "change_indication": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}
