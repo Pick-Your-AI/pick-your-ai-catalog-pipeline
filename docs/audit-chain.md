@@ -78,3 +78,5 @@ Actual affected-owner/independent reviews and exact integration/consumer receipt
 remain required. CP-06.01 and CP-01.02 acceptance is not inferred. Synthetic
 tampering tests prove only bounded local rejection behavior, not real rights,
 signed history, operational custody or deployed recovery.
+
+A draft correction and stage layer for this chain is described in [corrections.md](corrections.md).
