@@ -14,6 +14,18 @@ CAUSES = {
     "rights_unknown": ("rights", "request_rights_review"),
     "policy_denied": ("policy", "request_policy_review"),
 }
+# Draft handling classes. They describe who may act next. They are not an
+# accepted taxonomy and no class permits publication. "excluded_until_policy_change"
+# means no correction by the submitter can lift the block; resubmission is still
+# fully re-evaluated, and a policy change needs its own accepted decision.
+HANDLING = {
+    "malformed": "retryable",
+    "evidence_insufficient": "retryable",
+    "identity_ambiguous": "reviewable",
+    "rights_unknown": "reviewable",
+    "policy_denied": "excluded_until_policy_change",
+}
+_HANDLING_ORDER = ("excluded_until_policy_change", "reviewable", "retryable")
 MAX_ATTEMPTS = 32
 MAX_BATCH = 128
 _SYNTHETIC = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*\Z")
@@ -152,13 +164,25 @@ def append_attempt(history, *, candidate_id, revision, findings):
                               state, causes, actions, normalized),)
 
 
+def handling(entry):
+    """Most restrictive draft handling class among an attempt's causes.
+
+    An attempt with no cause (all five gates passed) still needs an independent
+    review, so it is reported as reviewable. Never a release decision.
+    """
+    _validate_attempt(entry)
+    classes = {HANDLING[c] for c in entry.causes}
+    return next((c for c in _HANDLING_ORDER if c in classes), "reviewable")
+
+
 def as_document(entry):
     """Machine-readable disposition, never an eligibility or rights receipt."""
     _validate_attempt(entry)
     return {
         "synthetic": True, "candidate_id": entry.candidate_id,
         "revision": entry.revision, "attempt": entry.number,
-        "state": entry.state, "causes": list(entry.causes),
+        "state": entry.state, "handling": handling(entry),
+        "causes": list(entry.causes),
         "next_actions": list(entry.next_actions),
         "evaluations": [dict(gate=f.gate, status=f.status,
                              evaluation_id=f.evaluation_id,

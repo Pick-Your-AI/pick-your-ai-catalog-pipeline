@@ -4,13 +4,14 @@
   "title": "Synthetic offline quarantine disposition (non-authoritative)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["synthetic", "candidate_id", "revision", "attempt", "state", "causes", "next_actions", "evaluations"],
+  "required": ["synthetic", "candidate_id", "revision", "attempt", "state", "handling", "causes", "next_actions", "evaluations"],
   "properties": {
     "synthetic": {"type": "boolean", "const": true},
     "candidate_id": {"$ref": "#/$defs/id"},
     "revision": {"type": "integer", "minimum": 1},
     "attempt": {"type": "integer", "minimum": 1, "maximum": 32},
     "state": {"enum": ["quarantined", "needs_independent_review"]},
+    "handling": {"enum": ["retryable", "reviewable", "excluded_until_policy_change"]},
     "causes": {"type": "array", "uniqueItems": true, "items": {"enum": ["malformed", "identity_ambiguous", "evidence_insufficient", "rights_unknown", "policy_denied"]}},
     "next_actions": {"type": "array", "uniqueItems": true, "items": {"enum": ["correct_and_retry", "resolve_identity", "supply_evidence", "request_rights_review", "request_policy_review"]}},
     "evaluations": {
