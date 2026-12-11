@@ -156,9 +156,15 @@ class ReleaseHistory:
              field_ids: list | None = None) -> dict:
         """Mark a release faulty, withdrawn or legally restricted.
 
+        Whole release (``field_ids`` is None): the release takes the new state.
         A current release leaves its channel, so the channel has no current
-        release until a rollback or a new promotion. Withdrawal adds fields to
-        the ledger: all of the release's fields, or the listed subset.
+        release until a rollback or a new promotion. Withdrawal adds all of the
+        release's fields to the ledger.
+
+        Field subset (``field_ids`` given, withdrawn or legally_restricted
+        only): only the listed fields go to the ledger. The release state and
+        the channel pointer do not change, so ``servable_fields`` still returns
+        the other fields. A field subset cannot be marked faulty.
         """
         if state not in _STICKY:
             raise LifecycleError("state must be faulty, withdrawn or legally_restricted")
@@ -170,19 +176,24 @@ class ReleaseHistory:
         if record["state"] in ("withdrawn", "legally_restricted") and state == "faulty":
             raise LifecycleError("a stronger state cannot be lowered")
         fields = record["field_ids"]
-        if field_ids is not None:
-            if type(field_ids) is not list or not set(field_ids) <= fields:
+        field_level = field_ids is not None
+        if field_level:
+            if state == "faulty":
+                raise LifecycleError("only withdrawal can apply to a field subset")
+            if type(field_ids) is not list or not field_ids or not set(field_ids) <= fields:
                 raise LifecycleError("fields must belong to the release")
             fields = frozenset(field_ids)
         was_current = self._current.get(record["channel"]) == release_id
-        if was_current:
-            del self._current[record["channel"]]
-        record["state"] = state
+        if not field_level:
+            if was_current:
+                del self._current[record["channel"]]
+            record["state"] = state
         if state in ("withdrawn", "legally_restricted"):
             ledger.add(fields, state)
         return self._log(
-            "marked", release_id=release_id, state=state, reason=reason,
+            "marked", release_id=release_id, state=state, reason=reason, field_level=field_level,
             affected_channels=[record["channel"]], was_current=was_current,
+            channel_cleared=was_current and not field_level,
             withdrawn_fields=len(fields) if state != "faulty" else 0,
             consumer_acknowledgement={"duty": _ACK[state], "status": "pending", "acknowledged_by": []})
 

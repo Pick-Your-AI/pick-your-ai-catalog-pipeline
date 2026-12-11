@@ -17,6 +17,7 @@ Payload and audit metadata have separate rules. No retention period is chosen he
 ## Rehearsal steps
 
 1. Mark the bad release (`mark`). If it was current, the channel has no current release. The audit list keeps the release and the reason.
+   - To withdraw only some fields, give `field_ids` with `withdrawn` or `legally_restricted`. Only those fields go to the withdrawal ledger. The release keeps its state, the channel keeps its current release, and the other fields are still served. A field subset cannot be marked `faulty`. Do not run `rollback` after a field-level withdrawal; the channel still has a current release.
 2. Run `rollback` for the channel. It checks older releases, newest first. Each must be `superseded`, hold no withdrawn field, pass the integrity check and pass a rights check made now. The newest release that passes becomes current.
 3. If none passes, the channel stays empty. It never keeps a bad release.
 4. Read the audit entry. It lists affected channels and a consumer acknowledgement duty with status `pending`. The draft never records an acknowledgement.

@@ -161,19 +161,48 @@ class RollbackTests(unittest.TestCase):
         entry = history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(12)])
         self.assertEqual(entry["consumer_acknowledgement"]["duty"], "required")
         self.assertEqual(entry["consumer_acknowledgement"]["status"], "pending")
-        history.rollback(CH, gates(), ledger)
+        history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        self.assertEqual(history.rollback(CH, gates(), ledger)["outcome"], "rolled_back")
         self.assertEqual(history.audit()[-1]["consumer_acknowledgement"]["acknowledged_by"], [])
 
 
 class WithdrawnFieldTests(unittest.TestCase):
     def test_withdrawn_field_blocked_on_every_serving_path(self):
         history, ledger = build(2)
-        old = history.release(rid(1))
         history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(1)])
+        for release_id in (rid(1), rid(2)):
+            live = history.release(release_id)  # read after the mark, not a stale copy
+            for path in SERVING_PATHS:
+                served = servable_fields(path, live, ledger)
+                self.assertNotIn(fid(1), served, (release_id, path))
+                self.assertIn(fid(2), served, (release_id, path))
+
+    def test_partial_withdrawal_keeps_release_and_other_fields(self):
+        history, ledger = build(2)
+        entry = history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(1)])
+        self.assertEqual(history.current(CH), rid(2))
+        self.assertEqual(history.release(rid(2))["state"], "current")
+        self.assertEqual(history.release(rid(1))["state"], "superseded")
+        self.assertTrue(ledger.withdrawn(fid(1)))
+        self.assertFalse(ledger.withdrawn(fid(2)))
+        self.assertEqual(entry["withdrawn_fields"], 1)
         for path in SERVING_PATHS:
-            served = servable_fields(path, old, ledger)
-            self.assertNotIn(fid(1), served, path)
-            self.assertIn(fid(2), served, path)
+            self.assertEqual(servable_fields(path, history.release(rid(2)), ledger),
+                             frozenset({fid(2), fid(12)}), path)
+
+    def test_whole_release_withdrawal_still_empties_channel(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger)
+        self.assertIsNone(history.current(CH))
+        self.assertEqual(history.release(rid(2))["state"], "withdrawn")
+        for path in SERVING_PATHS:
+            self.assertEqual(servable_fields(path, history.release(rid(2)), ledger), frozenset())
+
+    def test_field_level_mark_needs_a_withdrawal_state(self):
+        history, ledger = build(2)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(2), "faulty", "Corrupted publication found", ledger, field_ids=[fid(1)])
+        self.assertEqual(history.current(CH), rid(2))
 
     def test_stale_snapshot_of_a_restricted_release_serves_nothing(self):
         history, ledger = build(2)
