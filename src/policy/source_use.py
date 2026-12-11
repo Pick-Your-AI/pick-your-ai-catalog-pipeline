@@ -92,11 +92,18 @@ def registry_errors(registry):
         return ["registry does not match schemas/source-use-decision.schema.json"]
     errors = []
     seen = set()
+    status_by_key = {}
+    active_ids = set()
     for decision in registry["decisions"]:
         key = (decision["id"], decision["revision"])
         if key in seen:
             errors.append("duplicate decision id and revision")
         seen.add(key)
+        status_by_key[key] = decision["status"]
+        if decision["status"] == "active":
+            if decision["id"] in active_ids:
+                errors.append("two active revisions of one decision id")
+            active_ids.add(decision["id"])
         ops = [entry["operation"] for entry in decision["operations"]]
         if len(ops) != len(set(ops)):
             errors.append("duplicate operation in one decision")
@@ -121,6 +128,18 @@ def registry_errors(registry):
             errors.append("invalid timestamp")
         if registry["synthetic"] is True and not _is_synthetic(decision):
             errors.append("synthetic registry holds a decision not marked synthetic")
+    for decision in registry["decisions"]:
+        link = decision.get("supersedes")
+        if link is None:
+            continue
+        target = (link["id"], link["revision"])
+        if target not in status_by_key:
+            errors.append("supersedes refers to an unknown decision revision")
+            continue
+        if link["id"] == decision["id"] and link["revision"] >= decision["revision"]:
+            errors.append("supersedes revision is not lower than the record revision")
+        if status_by_key[target] != "superseded":
+            errors.append("superseded revision does not have status superseded")
     return errors
 
 

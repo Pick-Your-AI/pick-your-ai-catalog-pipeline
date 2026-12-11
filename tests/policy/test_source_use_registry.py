@@ -167,14 +167,59 @@ class DecisionStateTests(unittest.TestCase):
                 self.assertEqual(verdict.reasons, ("field[0]:no_active_decision",))
 
     def test_conflicting_active_decisions_are_denied_even_if_both_permit(self):
-        for change in ({"revision": 3}, {"id": SYN + "decision:alpha-identity-copy"}):
-            with self.subTest(change=change):
+        reg = registry()
+        extra = deepcopy(decision(reg, "alpha-identity", 2))
+        extra["id"] = SYN + "decision:alpha-identity-copy"
+        extra.pop("supersedes")
+        reg["decisions"].append(extra)
+        verdict = evaluate(reg, request([field("identity.name", ALPHA)]))
+        self.assertEqual(verdict.reasons, ("field[0]:conflicting_decisions",))
+
+
+class SupersessionTests(unittest.TestCase):
+    def assert_invalid(self, reg):
+        self.assertTrue(registry_errors(reg))
+        for operation in OPERATIONS:
+            verdict = evaluate(reg, request([field("identity.name", ALPHA)], operation))
+            self.assertEqual(verdict.reasons, ("registry_invalid",), operation)
+
+    def test_link_to_missing_decision_is_invalid(self):
+        reg = registry()
+        decision(reg, "alpha-identity", 2)["supersedes"]["id"] = SYN + "decision:no-such-decision"
+        self.assert_invalid(reg)
+
+    def test_link_to_missing_revision_is_invalid(self):
+        reg = registry()
+        decision(reg, "alpha-identity", 2)["supersedes"]["revision"] = 9
+        self.assert_invalid(reg)
+
+    def test_link_to_same_or_higher_revision_is_invalid(self):
+        for target in (2, 3):
+            with self.subTest(target=target):
                 reg = registry()
-                extra = deepcopy(decision(reg, "alpha-identity", 2))
-                extra.update(change)
-                reg["decisions"].append(extra)
-                verdict = evaluate(reg, request([field("identity.name", ALPHA)]))
-                self.assertEqual(verdict.reasons, ("field[0]:conflicting_decisions",))
+                decision(reg, "alpha-identity", 2)["supersedes"]["revision"] = target
+                if target == 3:
+                    extra = deepcopy(decision(reg, "alpha-identity", 1))
+                    extra["revision"] = 3
+                    reg["decisions"].append(extra)
+                self.assert_invalid(reg)
+
+    def test_superseded_revision_must_have_status_superseded(self):
+        for status in ("active", "withdrawn"):
+            with self.subTest(status=status):
+                reg = registry()
+                decision(reg, "alpha-identity", 1)["status"] = status
+                self.assert_invalid(reg)
+
+    def test_two_active_revisions_of_one_decision_are_invalid(self):
+        reg = registry()
+        extra = deepcopy(decision(reg, "alpha-identity", 2))
+        extra["revision"] = 3
+        extra["supersedes"]["revision"] = 2
+        reg["decisions"].append(extra)
+        self.assert_invalid(reg)
+        decision(reg, "alpha-identity", 2)["status"] = "superseded"
+        self.assertEqual(registry_errors(reg), [])
 
     def test_conditional_grant_is_denied_until_enforced(self):
         verdict = evaluate(registry(), request([field("spec.memory_gib", GAMMA)]))
