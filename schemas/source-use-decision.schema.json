@@ -14,10 +14,10 @@
     "standing_exclusions": {"type": "array", "items": {"$ref": "#/$defs/standing_exclusion"}}
   },
   "$defs": {
-    "urn": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"},
-    "local_id": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+    "urn": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"},
+    "local_id": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9][a-z0-9._-]*$(?![\\s\\S])"},
     "text": {"type": "string", "minLength": 1, "maxLength": 1000},
-    "field_path": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"},
+    "field_path": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$(?![\\s\\S])"},
     "field_paths": {"type": "array", "items": {"$ref": "#/$defs/field_path"}, "minItems": 1, "uniqueItems": true},
     "operation": {
       "description": "Each operation is a separate decision. One operation never implies another.",
@@ -25,7 +25,7 @@
     },
     "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}, "minItems": 1, "uniqueItems": true},
     "https_uri": {"type": "string", "minLength": 1, "maxLength": 500, "format": "uri", "pattern": "^https://"},
-    "timestamp": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "timestamp": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$(?![\\s\\S])"},
     "addressable_text": {
       "type": "object",
       "additionalProperties": false,

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
+import unicodedata
 
 from jsonschema import Draft202012Validator
 
@@ -34,12 +36,17 @@ CLEARING_BASES = frozenset({"written_terms", "written_permission", "owner_decisi
 
 # Built-in standing exclusion from the research publication-eligibility handoff
 # (docs/RESEARCH_HANDOFFS.md): current GPUs.io retrieval, display and export are
-# excluded. The evaluator denies every operation for this source identity. A
+# excluded. The evaluator denies every operation for this source identity; the
+# other operations are a conservative extension, not handoff text. A
 # registry cannot remove it; only a reviewed code change after an accepted
 # superseding decision can.
 BUILT_IN_EXCLUDED_SOURCES = frozenset({"urn:pya:source:gpus-io"})
 
 SYNTHETIC_PREFIX = "urn:pya:synthetic:"
+
+# Same strict UTC form as the schema "timestamp" pattern. ``$(?![\s\S])``
+# stops a trailing newline from matching.
+_STRICT_UTC = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$(?![\s\S])")
 
 _REQUEST_KEYS = {"product_id", "operation", "as_of", "production", "fields"}
 _FIELD_KEYS = {"path", "sources"}
@@ -66,7 +73,7 @@ def _plain(value):
 
 
 def _parse_time(value):
-    if type(value) is not str or not value.endswith("Z"):
+    if type(value) is not str or not _STRICT_UTC.match(value):
         raise ValueError("timestamp")
     parsed = datetime.fromisoformat(value[:-1] + "+00:00")
     if parsed.tzinfo is None:
@@ -82,13 +89,30 @@ def load_schema():
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
+def _build_validator():
+    schema = load_schema()
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+# Loaded and checked once at import. A broken schema fails the import (closed).
+_VALIDATOR = _build_validator()
+
+
+def _bad_text(value):
+    """True for text with a control, format or unassigned character, or edge whitespace."""
+    if value != value.strip():
+        return True
+    return any(unicodedata.category(char)[0] in ("C", "Z") and char != " " for char in value)
+
+
 def registry_errors(registry):
     """Return fixed-text structural errors; an empty list means usable input."""
     try:
         registry = _plain(registry)
     except (TypeError, ValueError, RecursionError):
         return ["registry is not plain JSON"]
-    if not Draft202012Validator(load_schema()).is_valid(registry):
+    if not _VALIDATOR.is_valid(registry):
         return ["registry does not match schemas/source-use-decision.schema.json"]
     errors = []
     seen = set()
@@ -169,6 +193,10 @@ def _request_errors(request):
             if (type(source) is not dict or set(source) != _SOURCE_KEYS
                     or type(source["source_id"]) is not str or type(source["material_id"]) is not str):
                 return ["request_shape_invalid"]
+            if _bad_text(source["source_id"]) or _bad_text(source["material_id"]):
+                return ["request_text_invalid"]
+        if _bad_text(item["path"]):
+            return ["request_text_invalid"]
         paths.append(item["path"])
     if len(paths) != len(set(paths)):
         return ["duplicate_field_path"]

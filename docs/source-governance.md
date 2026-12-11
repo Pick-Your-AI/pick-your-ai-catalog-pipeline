@@ -70,6 +70,18 @@ wrong-product and conflicting decisions. Two active decisions for the same scope
 are a conflict even when both permit. An invalid registry or request denies
 everything. A field with no source provenance is denied.
 
+At most one revision of a decision identity can be `active`. A `supersedes`
+link must point to an existing revision with status `superseded`. To revert to
+the terms of a superseded revision, record a new revision with those terms. Do
+not set an old revision back to `active`: the registry is then invalid and
+denies everything.
+
+Identifiers, field paths and timestamps in the registry must match their
+patterns exactly; a trailing newline is not accepted. In a request, a source ID,
+material ID or field path with a control character or leading or trailing
+whitespace is denied with `request_text_invalid`. The request time must use the
+strict form `YYYY-MM-DDTHH:MM:SSZ`.
+
 A conditional grant is denied for now. Conditions need an enforcement point,
 which is CP-03.02 (retrieval and retention) and CP-03.03 (publication
 projections). Notices on a permitted operation are returned with the verdict;
@@ -89,7 +101,10 @@ also feed: every contributing source needs its own permit.
 The research publication-eligibility handoff excludes current GPUs.io API
 retrieval, display and export ([research handoffs](RESEARCH_HANDOFFS.md)). The
 evaluator holds `urn:pya:source:gpus-io` as a built-in exclusion and denies every
-operation for it, whatever the registry says. Only a reviewed code change after
+operation for it, whatever the registry says. The handoff names retrieval,
+display and export. The exclusion of the other operations (`store`,
+`internal_use`, `cache` and `redistribute`) is a conservative extension in this
+draft, not text from the handoff. Only a reviewed code change after
 an accepted superseding decision can remove it. The identity itself is a
 planning placeholder: no real source registry exists yet [gap], so a future
 registry must map the real source to this identity or carry its own standing

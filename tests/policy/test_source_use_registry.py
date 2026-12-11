@@ -251,6 +251,23 @@ class ExclusionTests(unittest.TestCase):
                 verdict = evaluate(reg, request([field("identity.name", source)], operation))
                 self.assertEqual(verdict.reasons, ("field[0]:source_excluded_built_in",))
 
+    def test_gpus_io_with_trailing_newline_cannot_bypass_the_exclusion(self):
+        padded = "urn:pya:source:gpus-io\n"
+        reg = registry()
+        grant = deepcopy(decision(reg, "alpha-identity", 2))
+        grant["id"] = SYN + "decision:attempted-gpus-io-grant"
+        grant["source"]["source_id"] = padded
+        grant["exclusions"] = []
+        for entry in grant["operations"]:
+            entry.update(decision="permit", condition_ids=[], notice_ids=[])
+        reg["decisions"].append(grant)
+        self.assertEqual(registry_errors(reg), ["registry does not match schemas/source-use-decision.schema.json"])
+        source = {"source_id": padded, "material_id": ALPHA["material_id"]}
+        verdict = evaluate(reg, request([field("identity.name", source)], "retrieve"))
+        self.assertEqual(verdict.reasons, ("registry_invalid",))
+        verdict = evaluate(registry(), request([field("identity.name", source)], "retrieve"))
+        self.assertEqual(verdict.reasons, ("request_text_invalid",))
+
     def test_registry_standing_exclusion(self):
         source = {"source_id": SYN + "source:fictional-excluded", "material_id": SYN + "material:any"}
         verdict = evaluate(registry(), request([field("identity.name", source)], "retrieve"))
@@ -299,6 +316,30 @@ class InvalidInputTests(unittest.TestCase):
             with self.subTest(case=name):
                 self.assert_denied_without_echo(registry(), req)
 
+    def test_request_text_with_control_or_edge_whitespace_is_rejected(self):
+        for bad in ("\n", "\r", "\t", " ", "\x00", "\u200b", "\u2028"):
+            for where in ("prefix", "suffix"):
+                def pad(value):
+                    return bad + value if where == "prefix" else value + bad
+                cases = {
+                    "source_id": [field("identity.name", dict(ALPHA, source_id=pad(ALPHA["source_id"])))],
+                    "material_id": [field("identity.name", dict(ALPHA, material_id=pad(ALPHA["material_id"])))],
+                    "path": [field(pad("identity.name"), ALPHA)],
+                }
+                for name, fields in cases.items():
+                    with self.subTest(char=repr(bad), where=where, key=name):
+                        verdict = self.assert_denied_without_echo(registry(), request(fields))
+                        self.assertEqual(verdict.reasons, ("request_text_invalid",))
+
+    def test_as_of_must_be_strict_utc(self):
+        for as_of in ("2026-12-01T00:00:00Z\n", "2026-12-01T00:00:00.5Z", "2026-12-01 00:00:00Z",
+                      "2026-12-01T00:00Z", "20261201T000000Z", "2026-12-01T00:00:00+00:00Z",
+                      "２026-12-01T00:00:00Z"):
+            with self.subTest(as_of=as_of):
+                verdict = self.assert_denied_without_echo(registry(), request([field("identity.name", ALPHA)],
+                                                                              as_of=as_of))
+                self.assertEqual(verdict.reasons, ("request_time_invalid",))
+
     def test_unknown_field_path_is_not_echoed(self):
         verdict = self.assert_denied_without_echo(registry(), request([field(self.SENTINEL, ALPHA)]))
         self.assertEqual(verdict.reasons, ("field[0]:no_decision",))
@@ -329,8 +370,21 @@ class InvalidInputTests(unittest.TestCase):
         def reversed_expiry(reg):
             reg["decisions"][1]["expiry"]["expires_at"] = "2026-01-01T00:00:00Z"
 
+        def newline_registry_id(reg):
+            reg["registry_id"] += "\n"
+
+        def newline_local_id(reg):
+            reg["decisions"][1]["exclusions"][0]["id"] += "\n"
+
+        def newline_field_path(reg):
+            reg["decisions"][1]["field_paths"][0] += "\n"
+
+        def newline_timestamp(reg):
+            reg["decisions"][1]["effective_from"] += "\n"
+
         for mutate in (extra_key, duplicate, wildcard, plain_http, unknown_notice, nan, unmarked,
-                       reversed_expiry):
+                       reversed_expiry, newline_registry_id, newline_local_id, newline_field_path,
+                       newline_timestamp):
             with self.subTest(mutation=mutate.__name__):
                 reg = registry()
                 mutate(reg)
