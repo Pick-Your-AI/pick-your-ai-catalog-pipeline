@@ -76,6 +76,12 @@ class PlanTests(unittest.TestCase):
         self.package("CP-01.01")["dependency_status"] = "Blocked"
         self.assert_error("cannot wait on ancestor")
 
+    def test_cross_branch_wait_through_a_parent_is_rejected(self):
+        # CP-02.01 already waits on CP-01.01, and CP-02 finishes only after CP-02.01.
+        self.package("CP-01.01")["blocked_by"] = ["CP-02"]
+        self.package("CP-01.01")["dependency_status"] = "Blocked"
+        self.assert_error("completion deadlock through a parent")
+
     def test_missing_primary_coverage_is_rejected(self):
         self.bundle["coverage"]["requirements"].pop(0)
         self.assert_error("requires exactly one primary requirement mapping")

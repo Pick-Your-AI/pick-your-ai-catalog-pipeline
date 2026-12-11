@@ -146,13 +146,13 @@ def _github_identity_errors(value, path="plan"):
     return errors
 
 
-def _cycle_errors(graph):
+def _cycle_errors(graph, label="blocked_by dependency cycle"):
     state, path, errors = {}, [], []
 
     def visit(node):
         if state.get(node) == 1:
             begin = path.index(node)
-            errors.append("blocked_by dependency cycle: " + " -> ".join(path[begin:] + [node]))
+            errors.append(f"{label}: " + " -> ".join(path[begin:] + [node]))
             return
         if state.get(node) == 2:
             return
@@ -313,7 +313,20 @@ def validate_bundle(bundle):
                 for child in children.get(identifier, []):
                     if nodes[child].get("done") is not True:
                         errors.append(f"{identifier}: completed task has incomplete subtask {child}")
-    errors.extend(_cycle_errors(graph))
+    cycles = _cycle_errors(graph)
+    errors.extend(cycles)
+    if not cycles:
+        # A parent finishes only after its native children. A blocked_by edge to
+        # another branch can therefore close a wait loop through a parent.
+        completion = {}
+        for identifier, deps in graph.items():
+            ancestors, ancestor = set(), parents.get(identifier)
+            while ancestor is not None and ancestor not in ancestors:
+                ancestors.add(ancestor)
+                ancestor = parents.get(ancestor)
+            completion[identifier] = ([dep for dep in deps if dep not in ancestors]
+                                      + [child for child in children.get(identifier, []) if child in graph])
+        errors.extend(_cycle_errors(completion, "completion deadlock through a parent"))
 
     package_ids = set(packages)
     def references(rows, label, id_key="id"):

@@ -384,6 +384,21 @@ class InputAndInventoryTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(pub.PublicationError):
                 pub.validate_inputs(payload, config)
 
+    def test_cross_branch_wait_through_a_parent_is_rejected(self):
+        payload, config = fixture()
+        for key, parent in (("CP-02", "CP"), ("CP-02.01", "CP-02")):
+            payload["items"].append({
+                "id": key, "parent_id": parent, "title": f"[Synthetic] {key}",
+                "body": f"Synthetic fixture only.\n<!-- pick-your-ai-catalog-pipeline:{key} -->",
+                "issue_type": "Feature", "assignees": [], "labels": [],
+                "blocked_by": ["CP-01.01"] if key == "CP-02.01" else [],
+                "project_fields": {"Status": "Backlog", "Record Type": "Epic"}})
+        pub.validate_inputs(payload, config)
+        # CP-02.01 waits on CP-01.01, and CP-02 finishes only after CP-02.01.
+        payload["items"][2]["blocked_by"] = ["CP-02"]
+        with self.assertRaisesRegex(pub.PublicationError, "completion cycle"):
+            pub.validate_inputs(payload, config)
+
     def test_parent_dependency_and_later_phase_prerequisite_are_rejected(self):
         payload, config = fixture()
         payload["items"][2]["blocked_by"] = ["CP-01"]
