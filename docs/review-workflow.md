@@ -29,7 +29,8 @@ The case state is derived from the decisions that are still valid. It is never s
 - The candidate author cannot record a decision on the candidate (accepted boundary D-007).
 - An actor of kind `automation` cannot record any decision. Optional enrichment (D-014) is deferred, so this draft gives automation no review role.
 - A decision must name the current revision and the current evidence packet digest. A decision for an older revision or another packet is refused as stale.
-- A conflict stays visible until a resolution. A resolution is a decision that names the conflicting current decisions it replaces. The resolver must not be a party to the conflict. The replaced decisions stay in the case history.
+- A conflict stays visible until a resolution. A resolution is a decision that names the conflicting current decisions it replaces. It must name both decisions of every conflict pair it touches, and its fields must cover every field that the pair has in common. The resolver must not be the reviewer of any decision in those pairs. The replaced decisions stay in the case history.
+- A replaced decision stays replaced. It does not become current again when the resolution later lapses (for example, after an edit to another field).
 
 ## Edits and stale approvals
 
@@ -37,7 +38,7 @@ A new revision needs a new quarantine attempt with a strictly higher revision. A
 
 - An **approval** stays valid only while the digest of the fields it covers is unchanged and the evidence packet digest is unchanged. An edit to one field invalidates only the approvals that cover that field. A type-only change (for example `1` to `true`) is a change.
 - A new evidence packet invalidates every approval.
-- A **rejection** or **needs-input** decision applies only to its exact revision. A correction (a new revision) clears it, and the changed fields return to review.
+- A **rejection** or **needs-input** decision applies only to its exact revision. Any correction (a new revision) clears it, also when the correction does not change the fields that the decision names. This is intentional: the reviewer must look at the new revision again. Approvals are different: they lapse only when their covered fields or the evidence packet change.
 
 `packet_view` shows the exact field diff against the previous revision, the evidence packet digest, the current and stale decision identities and the open conflicts. `queue` returns one plain row per case (identity, revision, state, stale decision count, open conflict count), ordered by state. These are data structures for a future accessible interface, not the interface.
 

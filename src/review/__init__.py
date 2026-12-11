@@ -166,9 +166,11 @@ def _valid(case, decision):
 
 
 def _current(case):
-    valid = [d for d in case.decisions if _valid(case, d)]
-    resolved = {ref for d in valid for ref in d.resolves}
-    return [d for d in valid if d.decision_id not in resolved]
+    # Supersession is permanent: a resolved decision never becomes live again,
+    # even when the resolution itself later lapses (for example after an edit).
+    resolved = {ref for d in case.decisions for ref in d.resolves}
+    return [d for d in case.decisions
+            if d.decision_id not in resolved and _valid(case, d)]
 
 
 def _conflicts(decisions, scope):
@@ -244,11 +246,18 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
         live = {d.decision_id: d for d in _current(case)}
         if any(type(ref) is not str or ref not in live for ref in resolves):
             _fail("A resolution must name current decisions")
-        conflicted = {i for pair in _conflicts(list(live.values()), scope) for i in pair}
-        if not set(resolves) <= conflicted:
+        named = set(resolves)
+        pairs = [pair for pair in _conflicts(list(live.values()), scope)
+                 if named & set(pair)]
+        if not named <= {i for pair in pairs for i in pair}:
             _fail("A resolution may only resolve conflicting decisions in its scope")
-        if reviewer.actor_id in {live[ref].reviewer.actor_id for ref in resolves}:
+        if any(not set(pair) <= named for pair in pairs):
+            _fail("A resolution must name every decision of each conflict it touches")
+        if reviewer.actor_id in {live[i].reviewer.actor_id for pair in pairs for i in pair}:
             _fail("A resolver must not be a party to the conflict")
+        overlap = {p for a, r in pairs for p in set(live[a].fields) & set(live[r].fields)}
+        if not overlap <= set(fields):
+            _fail("A resolution must cover every conflicted field")
     decision = Decision(decision_id, reviewer, scope, outcome, tuple(sorted(fields)),
                         case.revision, fields_digest(case.data, fields),
                         case.evidence_packet_sha256, tuple(sorted(resolves)))
@@ -285,8 +294,9 @@ def decision_document(case, decision_id):
 def ledger_review_trace(case, decision_id):
     """Review trace in the shape of the draft CP-06.01 claim ledger (PR #132)."""
     document = decision_document(case, decision_id)
-    if not document["valid_for_current_revision"] or document["outcome"] != "approve":
-        return {"state": "unreviewed"}
+    if (not document["valid_for_current_revision"] or document["outcome"] != "approve"
+            or decision_id not in {d.decision_id for d in _current(case)}):
+        return {"state": "unreviewed"}  # stale or overruled by a resolution
     return {"state": "synthetic_review_receipt", "receipt_id": decision_id}
 
 

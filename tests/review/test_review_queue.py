@@ -121,6 +121,28 @@ class ActorTests(unittest.TestCase):
             add(case, 3, reviewer=R1, outcome="approve", fields=("spec.name",), resolves=(1, 2))
 
 
+    def test_party_cannot_resolve_own_conflict_by_naming_the_other_side(self):
+        case, _ = new_case()
+        case = add(add(case, 1, fields=("spec.name",)), 2, reviewer=R2, outcome="reject",
+                   fields=("spec.name",))
+        self.assertEqual(state(case), "needs_resolution")
+        for reviewer, refs in ((R1, (2,)), (R2, (1,)), (R1, (1, 2)), (R2, (1, 2))):
+            with self.subTest(reviewer=reviewer.actor_id, refs=refs), \
+                    self.assertRaises(ReviewError):
+                add(case, 3, reviewer=reviewer, fields=("spec.name",), resolves=refs)
+        self.assertEqual(state(case), "needs_resolution")
+
+    def test_resolution_must_name_the_full_pair_and_cover_its_fields(self):
+        case, _ = new_case()
+        case = add(add(case, 1, fields=("spec.name",)), 2, reviewer=R2, outcome="reject",
+                   fields=("spec.name",))
+        for refs, fields in (((1,), ("spec.name",)), ((2,), ("spec.name",)),
+                             ((1, 2), ("spec.context_tokens",))):
+            with self.subTest(refs=refs, fields=fields), self.assertRaises(ReviewError):
+                add(case, 3, reviewer=R3, fields=fields, resolves=refs)
+        case = add(case, 3, reviewer=R3, fields=("spec.name",), resolves=(1, 2))
+        self.assertEqual(packet_view(case)["conflicts"]["evidence"], [])
+
 class BindingTests(unittest.TestCase):
     def test_decision_binds_revision_packet_and_field_digest(self):
         case, _ = new_case()
@@ -190,11 +212,24 @@ class ConflictTests(unittest.TestCase):
         view = packet_view(case)
         self.assertEqual(view["state"], "needs_resolution")
         self.assertEqual(view["conflicts"]["evidence"], [[U + "decision:1", U + "decision:2"]])
-        case = add(case, 3, reviewer=R3, outcome="approve", fields=("spec.name",),
-                   resolves=(2,))
+        case = add(case, 3, reviewer=R3, outcome="approve", resolves=(1, 2))
         self.assertEqual(state(case), "rights_review")
         self.assertEqual(len(case.decisions), 3)
         self.assertFalse(decision_document(case, U + "decision:2")["resolves"])
+
+    def test_overruled_approval_stays_overruled_after_unrelated_edit(self):
+        case, history = new_case()
+        case = add(add(case, 10, fields=("spec.name",)), 11, reviewer=R2, outcome="reject",
+                   fields=("spec.name",))
+        case = add(case, 12, reviewer=R3, outcome="reject", fields=("spec.name",),
+                   resolves=(10, 11))
+        self.assertEqual(state(case), "rejected")
+        case, _ = revised(case, history, {**DATA, "spec.context_tokens": 4096})
+        view = packet_view(case)
+        self.assertNotIn(U + "decision:10", view["current_decision_ids"])
+        self.assertEqual(view["conflicts"]["evidence"], [])
+        self.assertEqual(view["state"], "evidence_review")
+        self.assertEqual(ledger_review_trace(case, U + "decision:10"), {"state": "unreviewed"})
 
     def test_resolution_must_name_conflicting_current_decisions(self):
         case, _ = new_case()
@@ -259,7 +294,7 @@ class QueueAndSchemaTests(unittest.TestCase):
         validator = Draft202012Validator(schema)
         case, history = new_case()
         case = add(add(case, 1), 2, reviewer=R2, outcome="reject", fields=("spec.name",))
-        case = add(case, 3, reviewer=R3, fields=("spec.name",), resolves=(2,))
+        case = add(case, 3, reviewer=R3, fields=("spec.name",), resolves=(1, 2))
         case, _ = revised(case, history, {**DATA, "spec.name": "Changed"})
         for n in (1, 2, 3):
             document = decision_document(case, f"{U}decision:{n}")
@@ -270,6 +305,19 @@ class QueueAndSchemaTests(unittest.TestCase):
         document["satisfies_real_gate"] = True
         self.assertTrue(list(validator.iter_errors(document)))
 
+
+    def test_schema_patterns_refuse_a_trailing_newline(self):
+        schema = json.loads((ROOT / "schemas/review-decision.schema.json").read_text())
+        validator = Draft202012Validator(schema)
+        case, _ = new_case()
+        case = add(case, 1, fields=("spec.name",))
+        good = decision_document(case, U + "decision:1")
+        self.assertEqual(list(validator.iter_errors(good)), [])
+        for key, value in (("fields", ["spec.name\n"]), ("fields_sha256", good["fields_sha256"] + "\n"),
+                           ("evidence_packet_sha256", PACKET + "\n"),
+                           ("decision_id", good["decision_id"] + "\n")):
+            with self.subTest(key=key):
+                self.assertTrue(list(validator.iter_errors({**good, key: value})))
 
 if __name__ == "__main__":
     unittest.main()

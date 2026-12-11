@@ -19,7 +19,7 @@
       "minItems": 1,
       "maxItems": 256,
       "uniqueItems": true,
-      "items": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,7}$"}
+      "items": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,7}$(?![\\s\\S])"}
     },
     "fields_sha256": {"$ref": "#/$defs/sha256"},
     "scope": {"enum": ["evidence", "rights"]},
@@ -37,8 +37,8 @@
     "valid_for_current_revision": {"type": "boolean"}
   },
   "$defs": {
-    "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$", "not": {"pattern": "[\\r\\n]"}},
-    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])", "not": {"pattern": "[\\r\\n]"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"}
   },
   "$comment": "Wire shape only. The runtime must also enforce author independence, revision and packet binding, scope order (evidence before rights) and conflict resolution. Neither validation proves a person reviewed anything or holds authority."
 }
