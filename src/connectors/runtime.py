@@ -29,7 +29,7 @@ import json
 import re
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 from src.connectors.manifest import load_manifest
 from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
@@ -45,6 +45,7 @@ _TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _PATH_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
 _QUERY_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*")
 REDACTED = "[redacted]"
+_UNQUOTE_ROUNDS = 4  # bounded: deeper nesting is refused as a possible secret
 
 
 class ConnectorConfigError(ValueError):
@@ -206,10 +207,30 @@ class _Run:
     def _redact(self, text):
         for secret in self.secrets:
             text = text.replace(secret, REDACTED)
+        if self._has_secret(text):
+            return REDACTED  # an encoded secret cannot be cut out exactly
         return text
 
     def _has_secret(self, text):
-        return any(secret in text for secret in self.secrets)
+        """True when text holds a secret, also in percent-encoded form.
+
+        Decoding repeats a bounded number of rounds. Text that still decodes
+        further after the last round counts as holding a secret (fail closed).
+        """
+        if not self.secrets:
+            return False
+        forms = frontier = {text}
+        for _round in range(_UNQUOTE_ROUNDS):
+            frontier = {decode(form) for form in frontier
+                        for decode in (unquote, unquote_plus)} - forms
+            if not frontier:
+                break
+            forms = forms | frontier
+        else:
+            if any(decode(form) != form for form in frontier
+                   for decode in (unquote, unquote_plus)):
+                return True
+        return any(secret in form for form in forms for secret in self.secrets)
 
     def _match_destination(self, scope, url):
         """Return the allowlisted destination that matches url, or None."""
@@ -400,10 +421,11 @@ class _Run:
             while url is not None:
                 if pages >= self.quotas["max_pages_per_scope"]:
                     raise _Stop(Failure("page_quota_exceeded", sid))
+                if type(url) is not str:
+                    raise _Stop(Failure("destination_not_allowlisted", sid))
                 if url in seen:
                     raise _Stop(Failure("pagination_loop", sid))
-                if type(url) is str:
-                    seen.add(url)
+                seen.add(url)
                 pages += 1
                 receipt, body = self.fetch(scope, url)
                 page = self.parse(scope, view, receipt, body)

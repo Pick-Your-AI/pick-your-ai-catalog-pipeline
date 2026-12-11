@@ -134,6 +134,32 @@ class ManifestTests(unittest.TestCase):
                 with self.assertRaises(ManifestError):
                     load_manifest(manifest)
 
+    def test_trailing_newline_is_refused_by_every_pattern(self):
+        validator = Draft202012Validator(SCHEMA)
+
+        def all_credential_ids(m):
+            m["credentials"][0]["credential_id"] += "\n"
+            m["scopes"][0]["credential_ids"][0] += "\n"
+            m["scopes"][0]["destinations"][0]["credential_ids"][0] += "\n"
+
+        cases = {
+            "credential id": all_credential_ids,
+            "field path": lambda m: m["scopes"][0]["field_paths"].__setitem__(0, "metadata.name\n"),
+            "host": lambda m: m["scopes"][0]["destinations"][0].update(host="api.example.invalid\n"),
+            "path prefix": lambda m: m["scopes"][0]["destinations"][0].update(path_prefix="/v1/models\n"),
+            "destination credential": lambda m: m["scopes"][0]["destinations"][0].update(
+                credential_ids=["fixture_token\n"]),
+            "scope credential": lambda m: m["scopes"][0].update(credential_ids=["fixture_token\n"]),
+            "token": lambda m: m.update(parser_version="fixture-parser-1\n"),
+            "synthetic id": lambda m: m.update(connector_id=MANIFEST["connector_id"] + "\n"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                manifest = deepcopy(MANIFEST)
+                change(manifest)
+                self.assertTrue(any(e.validator == "pattern" for e in validator.iter_errors(manifest)))
+                self.assertNotEqual(manifest_errors(manifest), [])
+
     def test_semantic_rejections(self):
         undeclared = deepcopy(MANIFEST)
         undeclared["scopes"][0]["credential_ids"] = ["other_token"]
@@ -305,6 +331,47 @@ class DestinationTests(unittest.TestCase):
         self.assertNotIn(SECRET, repr(result))
 
 
+    def test_percent_encoded_credential_in_url_is_refused_and_never_recorded(self):
+        encoded = SECRET.replace("-", "%2D")
+        double = SECRET.replace("-", "%252D")
+        plus = "synthetic secret".replace(" ", "+")
+        for url, creds in ((BASE + "?k=" + encoded, None),
+                           (BASE + "?k=" + encoded.lower(), None),
+                           (BASE + "?k=" + double, None),
+                           (BASE + "?k=" + plus, {"fixture_token": "synthetic secret"})):
+            with self.subTest(url=url):
+                transport = FakeTransport(two_pages())
+                result = run(adapter=ListAdapter([url]), transport=transport, credentials=creds)
+                self.assertEqual(codes(result), ["credential_in_url"])
+                self.assertEqual(transport.requests, [])
+                self.assertNotIn(url.split("?k=")[1], repr(result))
+
+    def test_encoded_credential_in_redirect_is_refused_and_never_recorded(self):
+        target = BASE + "?k=" + SECRET.replace("-", "%2D")
+        transport = FakeTransport({BASE + "/old": FetchResponse(302, location=target)})
+        result = run(adapter=ListAdapter([BASE + "/old"]), transport=transport)
+        self.assertEqual(codes(result), ["credential_in_url"])
+        self.assertEqual([r.url for r in transport.requests], [BASE + "/old"])
+        self.assertNotIn(SECRET.replace("-", "%2D"), repr(result))
+
+
+class SecretMatchTests(unittest.TestCase):
+    def setUp(self):
+        from src.connectors.runtime import _Run
+        self.run = _Run(MANIFEST, None, None, None, {"fixture_token": SECRET}, None, RUN)
+
+    def test_redact_covers_encoded_secrets(self):
+        encoded = SECRET.replace("-", "%2D")
+        self.assertEqual(self.run._redact(BASE + "?k=" + encoded), "[redacted]")
+        self.assertEqual(self.run._redact(BASE + "?k=" + SECRET), BASE + "?k=[redacted]")
+        self.assertEqual(self.run._redact(BASE + "?k=a%2Db"), BASE + "?k=a%2Db")
+
+    def test_decoding_is_bounded_and_fails_closed(self):
+        deep = "%" + "25" * 10 + "41"
+        self.assertTrue(self.run._has_secret(deep))
+        self.assertFalse(self.run._has_secret("%252541"))
+
+
 class RedirectTests(unittest.TestCase):
     def test_redirect_inside_allowlist_is_followed_with_a_new_rights_check(self):
         responses = two_pages()
@@ -414,6 +481,22 @@ class PaginationAndQuotaTests(unittest.TestCase):
                      BASE + "/p2": FetchResponse(200, page([], BASE))}
         result = run(transport=FakeTransport(responses))
         self.assertEqual(codes(result), ["pagination_loop"])
+
+    def test_non_string_next_page_is_refused_not_raised(self):
+        class BadNext(ListAdapter):
+            def __init__(self, value):
+                super().__init__()
+                self.value = value
+
+            def next_page(self, data, url, scope):
+                return self.value
+
+        for value in ([BASE + "/page2"], {"u": 1}, b"https://api.example.invalid/v1/models", 7):
+            with self.subTest(value=value):
+                transport = FakeTransport(two_pages())
+                result = run(adapter=BadNext(value), transport=transport)
+                self.assertEqual(codes(result), ["destination_not_allowlisted"])
+                self.assertEqual(len(transport.requests), 1)
 
     def test_page_quota_is_enforced(self):
         responses = {BASE + f"/p{i}": FetchResponse(200, page([], BASE + f"/p{i + 1}"))

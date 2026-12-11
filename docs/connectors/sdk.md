@@ -36,7 +36,7 @@ Tests: `tests/connectors/`.
 | Fetch | Runtime | Checks the URL, asks the rights check, calls the transport, records a receipt. |
 | Parse | Runtime, then adapter | The runtime parses bytes with `parse_untrusted_json`. The adapter gets a copy and returns items. |
 | Emit | Runtime | The runtime checks each item and makes a frozen `CandidateObservation`. |
-| Paginate | Adapter, then runtime | Only with the `paginate` capability. `next_page` proposes a URL; the runtime fetches it through the same checks. |
+| Paginate | Adapter, then runtime | Only with the `paginate` capability. `next_page` proposes a URL; the runtime fetches it through the same checks. A value that is not a string is refused as `destination_not_allowlisted`. |
 
 ## Manifest
 
@@ -84,7 +84,10 @@ does not list, and a declared credential that no scope uses.
   `credential_ids` gets none. The adapter
   never gets credentials. A URL that contains a credential value is refused
   before the request. An observation that contains a credential value is
-  rejected. Receipts and failures do not contain credential values.
+  rejected. Receipts and failures do not contain credential values. These
+  checks also decode percent-encoding (and `+` as a space) for up to four
+  rounds. Text that still decodes after four rounds is treated as if it holds
+  a credential.
 - **Parsing.** Bytes go through the bounded parser in
   `src/security/input_controls.py` (byte, depth and node limits, no duplicate
   keys, no NaN, exact decimals). Source text is data. It cannot change the
