@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/manual-submission.schema.json",
+  "title": "Manual or repository research packet draft",
+  "description": "Synthetic draft only. A packet is a claim by a submitter. It is not clearance, a review receipt or a rights decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "submission_id", "submitter", "source", "intended_use", "source_use_ref", "evidence_limitations", "metadata_only"],
+  "properties": {
+    "schema_version": {"const": "manual-submission-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "submission_id": {"type": "string", "pattern": "^urn:pya:synthetic:submission:[a-z0-9][a-z0-9:._-]{0,119}$"},
+    "submitter": {
+      "type": "object", "additionalProperties": false, "required": ["authority_id", "claimed_role"],
+      "properties": {
+        "authority_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,119}$"},
+        "claimed_role": {"enum": ["researcher", "maintainer", "source_owner"]}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["repository", "commit", "files"],
+      "properties": {
+        "repository": {"type": "string", "pattern": "^https://example\\.invalid/[a-z0-9][a-z0-9_-]{0,63}$"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "files": {
+          "type": "array", "minItems": 1, "maxItems": 16,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "sha256", "size_bytes"],
+            "properties": {
+              "path": {"type": "string", "minLength": 1, "maxLength": 200},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "size_bytes": {"type": "integer", "minimum": 0, "maximum": 1048576}
+            }
+          }
+        }
+      }
+    },
+    "intended_use": {"enum": ["internal_review", "display_proposal", "redistribution_proposal"]},
+    "source_use_ref": {"type": ["string", "null"], "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,119}$"},
+    "evidence_limitations": {"type": "string", "minLength": 1, "maxLength": 2000},
+    "metadata_only": {"type": "boolean"}
+  }
+}
