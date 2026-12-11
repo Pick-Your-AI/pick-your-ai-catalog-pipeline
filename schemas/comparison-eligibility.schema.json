@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/comparison-eligibility.schema.json",
+  "title": "Synthetic comparison eligibility proposal",
+  "description": "Draft-only CP-09.04 shape. One eligibility result for two synthetic measurements. It states whether they may be compared, why not, and the order only if the evidence supports one. A schema-valid fixture is not a benchmark result, a source authorization or a publication receipt. Reuse of research #61 and #62 scope is a handoff [gap]: those issues are still open.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "publication_eligible", "comparison_id", "verdict", "reasons", "subjects", "relation"],
+  "properties": {
+    "schema_version": {"const": "comparison-eligibility-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "publication_eligible": {"const": false},
+    "comparison_id": {"$ref": "#/$defs/synthetic_id"},
+    "verdict": {"enum": ["compatible", "incompatible", "insufficient_evidence", "withheld"]},
+    "reasons": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z_]+:[a-z_]+$(?![\\s\\S])", "description": "dimension:code, for example hardware:differs."}
+    },
+    "subjects": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/subject"}},
+    "relation": {"enum": ["first_better", "second_better", "indistinguishable", "not_assessed"], "description": "not_assessed unless the verdict is compatible. indistinguishable keeps a tie instead of an order."}
+  },
+  "allOf": [
+    {"if": {"properties": {"verdict": {"const": "compatible"}}}, "then": {"properties": {"relation": {"not": {"const": "not_assessed"}}, "reasons": {"maxItems": 0}}}, "else": {"properties": {"relation": {"const": "not_assessed"}, "reasons": {"minItems": 1}}}}
+  ],
+  "$defs": {
+    "synthetic_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"},
+    "decimal": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$(?![\\s\\S])"},
+    "nullable_id": {"oneOf": [{"$ref": "#/$defs/synthetic_id"}, {"type": "null"}]},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measurement_id", "evidence_label", "review", "state", "low", "high", "confidence_level", "excluded_configurations"],
+      "properties": {
+        "measurement_id": {"$ref": "#/$defs/synthetic_id"},
+        "evidence_label": {"enum": ["primary_documentation", "vendor_claim", "independent_measurement", "estimate"]},
+        "review": {"enum": ["independently_reviewed", "not_reviewed", "unknown"]},
+        "state": {"enum": ["measured", "unknown"]},
+        "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "confidence_level": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "excluded_configurations": {"type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/synthetic_id"}}
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measurement_id", "ranking_scope", "state", "evidence_label", "review", "task_id", "dataset_id", "dataset_version", "hardware_id", "precision", "workload_id", "metric_id", "direction", "low", "high", "n_runs", "confidence_level", "display_use", "excluded_configurations"],
+      "properties": {
+        "measurement_id": {"$ref": "#/$defs/synthetic_id"},
+        "ranking_scope": {"enum": ["model_benchmark", "contributor_leaderboard"]},
+        "state": {"enum": ["measured", "unknown"]},
+        "evidence_label": {"enum": ["primary_documentation", "vendor_claim", "independent_measurement", "estimate"]},
+        "review": {"enum": ["independently_reviewed", "not_reviewed", "unknown"]},
+        "task_id": {"$ref": "#/$defs/nullable_id"},
+        "dataset_id": {"$ref": "#/$defs/nullable_id"},
+        "dataset_version": {"oneOf": [{"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$(?![\\s\\S])"}, {"type": "null"}]},
+        "hardware_id": {"$ref": "#/$defs/nullable_id"},
+        "precision": {"oneOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_]{0,31}$(?![\\s\\S])"}, {"type": "null"}]},
+        "workload_id": {"$ref": "#/$defs/nullable_id"},
+        "metric_id": {"$ref": "#/$defs/nullable_id"},
+        "direction": {"enum": ["higher_is_better", "lower_is_better", "unknown"]},
+        "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "n_runs": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 1000000}, {"type": "null"}]},
+        "confidence_level": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "display_use": {"enum": ["permitted", "denied", "unknown"]},
+        "excluded_configurations": {"type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/synthetic_id"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"state": {"const": "measured"}}}, "then": {"properties": {"low": {"type": "string"}, "high": {"type": "string"}}}, "else": {"properties": {"low": {"type": "null"}, "high": {"type": "null"}}}}
+      ]
+    }
+  }
+}
