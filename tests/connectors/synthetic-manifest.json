@@ -1,0 +1,30 @@
+{
+  "schema_version": "connector-manifest-draft-0.1.0",
+  "synthetic": true,
+  "connector_id": "urn:pya:synthetic:connector:fixture-metadata",
+  "connector_version": "0.1.0",
+  "parser_version": "fixture-parser-1",
+  "capabilities": ["discover", "fetch", "parse", "paginate"],
+  "credentials": [
+    {"credential_id": "fixture_token", "purpose": "Synthetic token. It is never sent to a real host."}
+  ],
+  "quotas": {
+    "max_requests_per_run": 20,
+    "max_pages_per_scope": 5,
+    "max_response_bytes": 4096,
+    "timeout_seconds": 10,
+    "max_redirects": 2,
+    "max_observations_per_run": 50
+  },
+  "scopes": [
+    {
+      "scope_id": "urn:pya:synthetic:scope:fixture-models",
+      "product_id": "urn:pya:synthetic:product:fixture",
+      "source_id": "urn:pya:synthetic:source:fixture-registry",
+      "material_id": "urn:pya:synthetic:material:fixture-model-metadata",
+      "field_paths": ["metadata.name", "metadata.version"],
+      "destinations": [{"host": "api.example.invalid", "path_prefix": "/v1/models"}],
+      "credential_ids": ["fixture_token"]
+    }
+  ]
+}

@@ -22,3 +22,8 @@ claim-level evidence grade in the catalog contract.
 Run `python scripts/validate_examples.py` after installing
 `requirements-validation.txt`. The validator is an offline bootstrap check,
 not a production policy engine, cryptographic signature verifier or publisher.
+
+`connector-manifest.schema.json` is the CP-04.01 connector manifest draft
+(`connector-manifest-draft-0.1.0`). It accepts synthetic manifests only, until
+the first source (D-009) and the worker runtime (D-010) are decided. See
+[docs/connectors/sdk.md](../docs/connectors/sdk.md).

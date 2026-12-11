@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/catalog-pipeline/schemas/connector-manifest.schema.json",
+  "title": "Connector manifest (synthetic draft, CP-04.01)",
+  "description": "Declares the exact source scopes, capabilities, credential references, quotas and parser version of one connector adapter. This draft accepts synthetic manifests only. A real manifest needs an accepted first source (D-009), an accepted worker runtime (D-010), an accepted source-use decision and a reviewed schema revision. A manifest grants no source right.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "synthetic",
+    "connector_id",
+    "connector_version",
+    "parser_version",
+    "capabilities",
+    "credentials",
+    "quotas",
+    "scopes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "connector-manifest-draft-0.1.0"
+    },
+    "synthetic": {
+      "const": true,
+      "description": "Only synthetic manifests are accepted until D-009 and D-010 are decided."
+    },
+    "connector_id": {
+      "$ref": "#/$defs/synthetic_id"
+    },
+    "connector_version": {
+      "$ref": "#/$defs/token"
+    },
+    "parser_version": {
+      "$ref": "#/$defs/token"
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "discover",
+          "fetch",
+          "parse",
+          "paginate"
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "const": "discover"
+          }
+        },
+        {
+          "contains": {
+            "const": "fetch"
+          }
+        },
+        {
+          "contains": {
+            "const": "parse"
+          }
+        }
+      ]
+    },
+    "credentials": {
+      "description": "Credential references only. A value, secret or token never appears in a manifest.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "credential_id",
+          "purpose"
+        ],
+        "properties": {
+          "credential_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "quotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_requests_per_run",
+        "max_pages_per_scope",
+        "max_response_bytes",
+        "timeout_seconds",
+        "max_redirects",
+        "max_observations_per_run"
+      ],
+      "properties": {
+        "max_requests_per_run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "max_pages_per_scope": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "max_response_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "max_observations_per_run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope_id",
+          "product_id",
+          "source_id",
+          "material_id",
+          "field_paths",
+          "destinations",
+          "credential_ids"
+        ],
+        "properties": {
+          "scope_id": {
+            "$ref": "#/$defs/synthetic_id"
+          },
+          "product_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "source_id": {
+            "$ref": "#/$defs/synthetic_id"
+          },
+          "material_id": {
+            "$ref": "#/$defs/synthetic_id"
+          },
+          "field_paths": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+              "maxLength": 200
+            }
+          },
+          "destinations": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "host",
+                "path_prefix"
+              ],
+              "properties": {
+                "host": {
+                  "description": "Exact lower-case host. Synthetic manifests use the reserved example.invalid domain, which is never resolved.",
+                  "type": "string",
+                  "pattern": "^([a-z0-9-]+\\.)*example\\.invalid$"
+                },
+                "path_prefix": {
+                  "type": "string",
+                  "pattern": "^/[A-Za-z0-9._~/-]*$",
+                  "maxLength": 200
+                }
+              }
+            }
+          },
+          "credential_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "synthetic_id": {
+      "type": "string",
+      "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,199}$"
+    }
+  }
+}
