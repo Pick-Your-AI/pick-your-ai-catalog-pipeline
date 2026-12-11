@@ -31,7 +31,7 @@ An existing release may only be retained when its rights and safety remain eligi
 
 ## Environments and credentials
 
-Define isolated development, test, staging and production boundaries before runtime deployment. Synthetic fixtures must be rejected by real publication paths. Real restricted material must not enter public tests or public Git history.
+Define isolated development, test, staging and production boundaries before runtime deployment. The draft [environment configuration contract](environment-contract.md) checks synthetic configurations offline and refuses production; it is not a deployment. Synthetic fixtures must be rejected by real publication paths. Real restricted material must not enter public tests or public Git history.
 
 Use least-privilege identities for acquisition, review, release promotion and consumer delivery. Separate permission to retrieve a source from permission to approve its public use. Store credentials in an approved secret facility, rotate and revoke them through a tested process, and sanitize logs and artifact locators.
 
