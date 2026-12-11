@@ -210,6 +210,10 @@ def validate_inputs(payload: dict, config: dict) -> list[dict]:
         if phases and any(phase_order[by_id[dep]["project_fields"]["Release Phase"]] >
                           phase_order[item["project_fields"]["Release Phase"]] for dep in item.get("blocked_by", [])):
             raise PublicationError(f"Later-phase prerequisite for {item['id']}")
+    # A parent finishes only after its children, so a blocker edge to another
+    # branch can close a wait loop through a parent.
+    assert_acyclic({i["id"]: i.get("blocked_by", []) + [c["id"] for c in items if c.get("parent_id") == i["id"]]
+                    for i in items}, "completion")
     return items
 
 
