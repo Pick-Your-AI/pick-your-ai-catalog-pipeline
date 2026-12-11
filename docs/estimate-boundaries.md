@@ -20,6 +20,8 @@ Status: proposal. Everything here is synthetic. It is not a calculator service, 
 
 Rates, utilization, power draw, amortization and labor are separate roles. A rate is not a power measurement, and a labor figure is always an assumption in this draft.
 
+The role is the only check that ties a value to its meaning. The code makes sure that each input has the kind and unit of its role. It does not check that the size of the value fits the role. The only value checks are these: every value is a non-negative decimal (the decimal format has no sign), and utilization is not above one. A value is trusted once its role is declared. If a value is put under the wrong role (for example, a power draw recorded as a compute rate), the estimate can still be `bounded`, and it is wrong. This draft has no accepted per-role ranges to catch this. Such ranges are [gap].
+
 ## Rules
 
 1. An unknown input withholds the component that needs it. A withheld component withholds the total. A component left out on purpose is listed as `excluded`, and the total says so in its qualifiers.
