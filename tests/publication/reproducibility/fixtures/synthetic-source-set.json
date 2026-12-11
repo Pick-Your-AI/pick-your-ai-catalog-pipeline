@@ -1,0 +1,86 @@
+{
+  "schema_version": "catalog-pipeline-snapshot-source-draft-0.1.0",
+  "synthetic": true,
+  "source_set_id": "urn:pya:synthetic:source-set:offline-build-1",
+  "parent_release": "urn:pya:synthetic:release:offline-1",
+  "component_revisions": {
+    "catalog_snapshot": {
+      "id": "urn:pya:synthetic:catalog-snapshot:offline",
+      "revision": 2
+    },
+    "pricebook": {
+      "id": "urn:pya:synthetic:pricebook:offline",
+      "revision": 1
+    },
+    "ruleset": {
+      "id": "urn:pya:synthetic:ruleset:offline",
+      "revision": 3
+    },
+    "dependency_graph": {
+      "id": "urn:pya:synthetic:dependency-graph:offline",
+      "revision": 1
+    }
+  },
+  "schema_versions": {
+    "catalog_record": "catalog-pipeline-draft-0.1.0"
+  },
+  "decisions": [
+    {
+      "id": "urn:pya:synthetic:decision:model-1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "revision": 1,
+      "outcome": "accepted"
+    },
+    {
+      "id": "urn:pya:synthetic:decision:hardware-1",
+      "record_id": "urn:pya:synthetic:hardware:synthetic-hardware:1",
+      "revision": 1,
+      "outcome": "accepted"
+    },
+    {
+      "id": "urn:pya:synthetic:decision:paper-2",
+      "record_id": "urn:pya:synthetic:paper:synthetic-paper:1",
+      "revision": 2,
+      "outcome": "rejected"
+    },
+    {
+      "id": "urn:pya:synthetic:decision:tool-1",
+      "record_id": "urn:pya:synthetic:tool:synthetic-tool:1",
+      "revision": 1,
+      "outcome": "deferred"
+    }
+  ],
+  "records": [
+    {
+      "id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "revision": 1,
+      "provenance": [
+        "urn:pya:synthetic:observation:model-card:1"
+      ],
+      "rights_projection_ref": "urn:pya:synthetic:rights:fictional-lab:1",
+      "notices": [
+        "Synthetic attribution: Fictional Lab (not a real source)."
+      ],
+      "payload": {
+        "display_name": "Fictional Aurora 1",
+        "context_tokens": 8192,
+        "price_per_million_tokens": "0.1000",
+        "label": "Fictional café model"
+      }
+    },
+    {
+      "id": "urn:pya:synthetic:hardware:synthetic-hardware:1",
+      "revision": 1,
+      "provenance": [
+        "urn:pya:synthetic:observation:spec-sheet:1",
+        "urn:pya:synthetic:observation:spec-sheet:2"
+      ],
+      "rights_projection_ref": "urn:pya:synthetic:rights:fictional-lab:1",
+      "notices": [],
+      "payload": {
+        "display_name": "Fictional accelerator",
+        "memory_gib": 8
+      }
+    }
+  ]
+}
