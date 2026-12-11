@@ -94,6 +94,16 @@ class IntakeTests(unittest.TestCase):
         p = packet(); p["evil-<script>"] = 1
         self.assertNotIn("script", json.dumps(receive(raw(p), {})))
 
+    def test_queued_receipt_never_echoes_evidence_limitations(self):
+        p = packet()
+        p["evidence_limitations"] = "<script>alert(1)</script> https://evil.example/x"
+        r = receive(raw(p), {})
+        self.assertEqual(r["status"], "queued_for_review")
+        self.assertNotIn("evidence_limitations", r)
+        text = json.dumps(r)
+        for bad in ("<script>", "script", "alert", "https://", "evil.example"):
+            self.assertNotIn(bad, text)
+
 
 if __name__ == "__main__":
     unittest.main()

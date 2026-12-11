@@ -19,6 +19,8 @@ so the package uses an underscore.
 
 - `queued_for_review`: shape is valid. Rights and review gates are still open.
   `rights_cleared` and `review_complete` are always false.
+  The receipt carries only the packet sha256, the submission id and fixed
+  fields. Free text such as `evidence_limitations` stays in the stored packet.
 - `duplicate`: same bytes seen before. The original submission id is kept.
 - `rejected`: fixed error codes, for example `missing_field:<name>`,
   `missing_authority:source_use_ref`, `forged_clearance`, `unknown_field`,

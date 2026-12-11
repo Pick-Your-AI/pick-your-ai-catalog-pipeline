@@ -82,5 +82,4 @@ def receive(raw: bytes, seen: MutableMapping[str, str]) -> dict[str, Any]:
         return _receipt("duplicate", sha, [], original_submission_id=seen[sha])
     seen[sha] = packet["submission_id"]
     return _receipt("queued_for_review", sha, [], submission_id=packet["submission_id"],
-                    metadata_only=packet["metadata_only"], intended_use=packet["intended_use"],
-                    evidence_limitations=packet["evidence_limitations"])
+                    metadata_only=packet["metadata_only"], intended_use=packet["intended_use"])
