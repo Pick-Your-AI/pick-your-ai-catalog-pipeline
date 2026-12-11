@@ -1,5 +1,6 @@
 """Synthetic-only authorization tests (no IO, no real credentials)."""
 import copy
+import json
 import unittest
 
 from src.security.authorization import (DEFAULT_POLICY, REDACTED, AuthorizationError,
@@ -90,6 +91,20 @@ class AuthorizationTests(unittest.TestCase):
         gs = [grant(), grant(gid="synthetic:g2", principal="synthetic:p2", role="signer", adapter=None)]
         self.assertTrue(authorize(ask("observation.write"), gs, now=NOW)["allowed"])
 
+    def test_revoked_or_expired_conflicting_grant_does_not_block(self):
+        signer = grant(gid="synthetic:g2", role="signer", adapter=None)
+        got = authorize(ask("observation.write"), [grant(), signer], now=NOW, revoked=frozenset({"synthetic:g2"}))
+        self.assertTrue(got["allowed"])
+        old_signer = grant(gid="synthetic:g2", role="signer", adapter=None,
+                           issued="2025-12-31T22:00:00Z", expires="2025-12-31T23:00:00Z")
+        self.assertTrue(authorize(ask("observation.write"), [grant(), old_signer], now=NOW)["allowed"])
+        # A live conflicting grant still denies, and a revoked grant is still validated.
+        with self.assertRaises(AuthorizationError):
+            authorize(ask("observation.write"), [grant(), signer], now=NOW)
+        bad = dict(signer, expires_at="not-a-time")
+        with self.assertRaises(AuthorizationError):
+            authorize(ask("observation.write"), [grant(), bad], now=NOW, revoked=frozenset({"synthetic:g2"}))
+
     def test_adapter_binding_rules(self):
         no_adapter = {k: v for k, v in grant().items() if k != "adapter_id"}
         with self.assertRaises(AuthorizationError):
@@ -129,6 +144,33 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(out["headers"]["Accept"], "json")
         self.assertEqual(out["headers"]["Authorization"], REDACTED)
         self.assertIn("abc.def", repr(data))  # input is not mutated
+
+    def test_redaction_header_lines(self):
+        text = "GET / HTTP/1.1\nAccept: json\nX-Auth-Token: TOK1\nSet-Cookie: sid=COOK1; Path=/\r\nauthorization: Basic\n"
+        out = redact(text)
+        for leaked in ("TOK1", "COOK1"):
+            self.assertNotIn(leaked, out)
+        self.assertIn("Accept: json", out)
+        self.assertIn("X-Auth-Token: " + REDACTED, out)
+        self.assertNotIn("TOK2", redact("log line X-Api-Key: TOK2"))
+
+    def test_redaction_query_parameters(self):
+        for name in ("api_key", "apikey", "API-KEY", "secret", "password", "token", "client_secret"):
+            out = redact(f"https://h.invalid/p?page=2&{name}=VAL1&x=1")
+            self.assertNotIn("VAL1", out, msg=name)
+        out = redact("form body token=VAL2&page=3")
+        self.assertNotIn("VAL2", out)
+        self.assertIn("page=3", out)
+
+    def test_redaction_json_string(self):
+        out = redact('{"api_key": "VAL3", "inner": {"password": "VAL4"}, "ok": 1}')
+        self.assertIsInstance(out, str)
+        self.assertNotIn("VAL3", out)
+        self.assertNotIn("VAL4", out)
+        self.assertEqual(json.loads(out)["ok"], 1)
+        self.assertNotIn("VAL5", redact('  [{"token": "VAL5"}]'))
+        self.assertNotIn("VAL6", redact('{"body": "{\\"secret\\": \\"VAL6\\"}"}'))
+        self.assertEqual(redact("{not json"), "{not json")
 
 
 if __name__ == "__main__":
