@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/main/schemas/entity-event.schema.json",
+  "title": "Synthetic draft entity lifecycle and relationship event (CP-05.04)",
+  "description": "Offline draft. Synthetic identifiers only. Not an accepted pipeline contract and not a builder v1 field.",
+  "$defs": {
+    "identifier": {"type": "string", "maxLength": 73, "pattern": "^synthetic:[a-z0-9][a-z0-9-]{0,62}$(?![\\s\\S])"},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$(?![\\s\\S])"},
+    "kind": {"enum": ["family", "release", "artifact", "provider", "offer", "benchmark", "build", "export"]},
+    "common": {
+      "required": ["schema_version", "synthetic", "event_id"],
+      "properties": {
+        "schema_version": {"const": "0.1-draft"},
+        "synthetic": {"const": true},
+        "event_id": {"$ref": "#/$defs/identifier"}
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false,
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["event_type", "entity_id", "entity_kind", "revision"],
+      "properties": {
+        "schema_version": true, "synthetic": true, "event_id": true,
+        "event_type": {"const": "entity_registered"},
+        "entity_id": {"$ref": "#/$defs/identifier"},
+        "entity_kind": {"$ref": "#/$defs/kind"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 1000000}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["event_type", "relation_id", "relation_type", "from_id", "to_id", "from_revision", "to_revision", "evidence_ids", "effective_from"],
+      "properties": {
+        "schema_version": true, "synthetic": true, "event_id": true,
+        "event_type": {"const": "relation_added"},
+        "relation_id": {"$ref": "#/$defs/identifier"},
+        "relation_type": {"enum": ["release_of", "artifact_of", "offer_of", "offered_by", "benchmark_of", "build_uses", "export_includes", "supersedes"]},
+        "from_id": {"$ref": "#/$defs/identifier"},
+        "to_id": {"$ref": "#/$defs/identifier"},
+        "from_revision": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "to_revision": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "evidence_ids": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "effective_from": {"$ref": "#/$defs/date"}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["event_type", "relation_id", "effective_to"],
+      "properties": {
+        "schema_version": true, "synthetic": true, "event_id": true,
+        "event_type": {"const": "relation_ended"},
+        "relation_id": {"$ref": "#/$defs/identifier"},
+        "effective_to": {"$ref": "#/$defs/date"}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "allOf": [{"$ref": "#/$defs/common"}],
+      "required": ["event_type", "entity_id", "new_state", "reason_code", "replacement_known", "effective_date"],
+      "properties": {
+        "schema_version": true, "synthetic": true, "event_id": true,
+        "event_type": {"const": "lifecycle_changed"},
+        "entity_id": {"$ref": "#/$defs/identifier"},
+        "new_state": {"enum": ["active", "deprecated", "unavailable", "removed", "rights_withdrawn"]},
+        "reason_code": {"enum": ["superseded", "vendor_deprecation", "temporarily_unavailable", "upstream_source_deleted", "correction", "rights_withdrawn", "restored"]},
+        "replacement_known": {"type": "boolean"},
+        "replacement_id": {"$ref": "#/$defs/identifier"},
+        "effective_date": {"$ref": "#/$defs/date"}
+      }
+    }
+  ]
+}
