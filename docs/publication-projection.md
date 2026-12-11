@@ -15,14 +15,16 @@ Work item: CP-03.03. This is a draft for offline code. It publishes nothing and 
 
 ## Draft channel mapping
 
-| Channel | Source-use operation |
+| Channel | Source-use operations (all must be allowed) |
 | --- | --- |
-| `public_web_display` | `commercial_display` |
+| `public_web_display` | `display` and `commercial_use` |
 | `browser_bundled_json` | `redistribute` |
-| `downloadable_export` | `export` |
-| `api_delivery` | `export` |
+| `downloadable_export` | `redistribute` |
+| `api_delivery` | `redistribute` |
 
-[gap] This mapping is a draft. A source-rights reviewer must confirm it before any real use.
+Each operation comes from the operation list in `schemas/v0.1/source-use-decision.schema.json` (`retrieve`, `retain`, `display`, `redistribute`, `commercial_use`, `derive`). A test checks this. When a channel lists more than one operation, the field is asked about each operation, and the field is withheld unless every operation is allowed.
+
+[gap] This mapping is a draft. The owner must confirm it before any real use. Open points for the owner: whether the export and API channels also need `commercial_use`, and whether a channel needs `derive`.
 
 ## Limits
 

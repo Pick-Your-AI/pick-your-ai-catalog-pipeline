@@ -2,7 +2,8 @@
 
 ``project`` builds the permitted subset of one record for one release channel.
 It asks the injected ``decide`` callable about each field on its own, with that
-field's own sources. A shared provenance list never clears another field.
+field's own sources, once for each operation the channel maps to. Every
+operation must be allowed. A shared provenance list never clears another field.
 ``decide(request) -> object with .allowed, .reasons, .decision_refs, .notice_ids``
 fits the CP-03.01 evaluator through ``functools.partial(evaluate, registry)``.
 This module does not import it.
@@ -24,13 +25,16 @@ from __future__ import annotations
 import gzip
 import json
 
-# Draft mapping of release channel to source-use operation. A reviewer must
-# confirm it. [gap] It is not an accepted rule.
+# Draft mapping of release channel to source-use operations. Each value uses
+# only the operation enum of schemas/v0.1/source-use-decision.schema.json.
+# A field is published for a channel only if EVERY listed operation is
+# allowed (fail closed). The owner must confirm this mapping. [gap] It is not
+# an accepted rule.
 CHANNEL_OPERATION = {
-    "public_web_display": "commercial_display",
-    "browser_bundled_json": "redistribute",
-    "downloadable_export": "export",
-    "api_delivery": "export",
+    "public_web_display": ("display", "commercial_use"),
+    "browser_bundled_json": ("redistribute",),
+    "downloadable_export": ("redistribute",),
+    "api_delivery": ("redistribute",),
 }
 NOTICE_KEYS = ("credit", "link", "license", "change_indication")
 FIELD_KEYS = {"path", "value", "sources", "derived_from", "mandatory"}
@@ -80,17 +84,19 @@ def project(record, channel, as_of, notices, decide):
     if channel not in CHANNEL_OPERATION:
         raise ProjectionError("channel_unknown")
     _shape(record)
-    operation = CHANNEL_OPERATION[channel]
+    operations = CHANNEL_OPERATION[channel]
     verdicts = {}
     for f in record["fields"]:
         _json_value(f["value"])
-        request = {"product_id": record["product_id"], "operation": operation, "as_of": as_of,
-                   "production": False,
-                   "fields": [{"path": f["path"], "sources": f["sources"]}]}
-        try:
-            verdicts[f["path"]] = decide(request)
-        except Exception:
-            verdicts[f["path"]] = None
+        verdicts[f["path"]] = []
+        for operation in operations:
+            request = {"product_id": record["product_id"], "operation": operation, "as_of": as_of,
+                       "production": False,
+                       "fields": [{"path": f["path"], "sources": f["sources"]}]}
+            try:
+                verdicts[f["path"]].append(decide(request))
+            except Exception:
+                verdicts[f["path"]].append(None)
 
     fields, withheld, used_notices = [], [], {}
 
@@ -107,19 +113,20 @@ def project(record, channel, as_of, notices, decide):
                 continue
             pending.remove(f)
             progressed = True
-            verdict = verdicts[f["path"]]
-            if verdict is None or verdict.allowed is not True:
+            found = verdicts[f["path"]]
+            if not found or any(v is None or v.allowed is not True for v in found):
                 results[f["path"]] = ("withheld", ["not_permitted_for_channel"])
-            elif not verdict.decision_refs:
+            elif any(not v.decision_refs for v in found):
                 results[f["path"]] = ("withheld", ["no_decision_reference"])
             elif any(results[p][0] != "ok" for p in f["derived_from"]):
                 results[f["path"]] = ("withheld", ["derived_input_withheld"])
             else:
-                needed = [tuple(n) for n in verdict.notice_ids]
+                refs = list(dict.fromkeys(tuple(r) for v in found for r in v.decision_refs))
+                needed = list(dict.fromkeys(tuple(n) for v in found for n in v.notice_ids))
                 if not all(n in notices and _notice_ok(notices[n]) for n in needed):
                     results[f["path"]] = ("withheld", ["required_notice_missing_or_incomplete"])
                 else:
-                    results[f["path"]] = ("ok", [tuple(r) for r in verdict.decision_refs], needed)
+                    results[f["path"]] = ("ok", refs, needed)
         if not pending:
             break
         if not progressed:
