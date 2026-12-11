@@ -2,6 +2,12 @@
 
 Only a fixed repository-owned schema is read at import. Evaluation takes captured
 bytes, never opens artifact paths, invokes callbacks, or adapts other protocols.
+
+Contract: a structural problem in the handoff envelope raises fixed HandoffError
+(bad argument types, proposal or decision bytes, artifact count or aggregate size,
+unsafe or colliding artifact paths). A content problem in one declared artifact
+whose bytes are present (empty, oversized, malformed, non-object or open shape)
+does not raise; the receipt is quarantined with reason code invalid_artifact_bytes.
 """
 from __future__ import annotations
 
@@ -124,7 +130,7 @@ def _capture(artifacts):
     _paths(captured)
     total = 0
     for raw in captured.values():
-        if type(raw) is not bytes or not 0 < len(raw) <= MAX_BYTES:
+        if type(raw) is not bytes:
             _fail('invalid_artifact_bytes')
         total += len(raw)
     if total > MAX_TOTAL_BYTES:
@@ -167,7 +173,8 @@ def evaluate_handoff(proposal_bytes, artifacts, fixture_decisions_bytes):
 
     Every decision pins the entire exact proposal bytes, including raw artifact
     identities. Callers can fabricate matching fixture pins: no authentication or
-    production gate is supplied here. Malformed inputs raise fixed HandoffError.
+    production gate is supplied here. Malformed envelope input raises fixed HandoffError;
+    per-artifact content problems quarantine (see module docstring).
     No mutable caller container is retained; results and projections are bytes.
     """
     captured = _capture(artifacts)
@@ -187,7 +194,11 @@ def evaluate_handoff(proposal_bytes, artifacts, fixture_decisions_bytes):
         raw = captured.get(entry['path'])
         if raw is None:
             continue
-        artifact = _load(raw, 'artifact')
+        try:
+            artifact = _load(raw, 'artifact')
+        except HandoffError:
+            reasons.add('invalid_artifact_bytes')
+            continue
         if _sha(raw) != entry['sha256'] or any(
                 artifact[key] != entry[key] for key in ('id', 'revision', 'schema_version', 'kind')):
             reasons.add('changed_artifact_identity')

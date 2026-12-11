@@ -148,8 +148,12 @@ research/owner/rights/receiver/publication/production flags remain false.
 Each JSON input is bounded to 65,536 bytes, depth 10 and 4,096 values plus keys;
 there are at most 16 artifacts, 262,144 aggregate artifact bytes, 64 fields per
 artifact, and 64 mappings and omissions each. Duplicate JSON keys, malformed
-UTF-8, nonfinite/fractional numbers, unsafe/colliding paths and open shapes raise
-fixed `HandoffError` diagnostics without parser exception chains. Semantic
+UTF-8, nonfinite/fractional numbers and open shapes in the proposal or decision
+bytes raise fixed `HandoffError` diagnostics without parser exception chains.
+Unsafe or colliding artifact paths, wrong argument types and exceeded artifact
+count or aggregate size also raise. A declared artifact whose bytes are present
+but empty, oversized, malformed or not a closed object does not raise: the receipt
+is `quarantined` with reason `invalid_artifact_bytes`. Semantic
 mismatches return `quarantined` with fixed reason codes. Diagnostics do not
 sanitize caller-owned exceptions, traceback locals or argument telemetry.
 

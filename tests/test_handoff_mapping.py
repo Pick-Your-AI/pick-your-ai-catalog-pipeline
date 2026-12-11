@@ -114,13 +114,16 @@ class HandoffMappingTests(unittest.TestCase):
     def test_closed_artifact_shape_and_field_count_bound(self):
         for change in (lambda a: a.update(actual_authority=True),
                        lambda a: a['fields'].update(nested={'data': 'unsupported'}),
-                       lambda a: a.update(fields={f'field_{i}': i for i in range(65)}),
-                       lambda a: a.update(revision=True)):
+                       lambda a: a.update(fields={f'field_{i}': i for i in range(65)})):
             with self.subTest(change=str(change.__code__.co_firstlineno)):
                 self.setUp()
                 self.change_artifact(change)
-                with self.assertRaises(HandoffError):
-                    self.evaluate()
+                self.assert_quarantine('invalid_artifact_bytes')
+        # A bad revision type is also copied into the proposal entry: envelope error.
+        self.setUp()
+        self.change_artifact(lambda a: a.update(revision=True))
+        with self.assertRaises(HandoffError):
+            self.evaluate()
 
     def test_fictional_source_identity_is_checked_against_bytes(self):
         self.proposal['artifacts'][0]['id'] = 'urn:pya:synthetic:wrong'
@@ -262,10 +265,18 @@ class HandoffMappingTests(unittest.TestCase):
 
     def test_record_count_and_aggregate_byte_bounds(self):
         for artifacts in ({f'a{i}.json': b'{}' for i in range(17)},
-                          {f'a{i}.json': b' ' * 65536 for i in range(5)},
-                          {'a.json': b' ' * 65537}):
+                          {f'a{i}.json': b' ' * 65536 for i in range(5)}):
             with self.assertRaises(HandoffError):
                 evaluate_handoff(wire(self.proposal), artifacts, wire(self.registry))
+
+    def test_bad_declared_artifact_bytes_quarantine_instead_of_raising(self):
+        for raw in (b'{"a":', b'[]', b'\xff', b'{}', b' ' * 65537, b'{"a":1,"a":2}'):
+            with self.subTest(size=len(raw)):
+                self.setUp()
+                self.artifacts[self.path] = raw
+                self.proposal['artifacts'][0]['sha256'] = sha(raw)
+                self.repin()
+                self.assert_quarantine('invalid_artifact_bytes')
 
     def test_mutable_payloads_and_user_defined_dicts_rejected(self):
         class HostileDict(dict):
