@@ -1,0 +1,184 @@
+"""CP-03.02 acquisition gate: rights before retrieval and retention (synthetic only).
+
+The gate wraps an injected ``fetch`` function. It calls ``fetch`` only after:
+1. the request has a clean shape and an https URL with no credentials or query,
+2. the URL is inside the exact scope of a retention rule for that source,
+3. the injected ``decide`` callable allows the ``retrieve`` operation,
+4. the rule's request limit has room.
+Any other case is a denial and makes zero outbound calls. A ``decide`` error
+is a denial.
+
+Stored evidence is accepted only if ``decide`` also allows ``store`` and the
+rule gives a storage class, an access role and an expiry. Raw bytes go to an
+injected sink, never to Git or to a log. The log keeps fixed codes, ids and a
+scrubbed URL. It never keeps bodies, headers, credentials or query strings.
+
+``decide(request) -> object with .allowed`` fits the CP-03.01 evaluator through
+``functools.partial(evaluate, registry)``. This module does not import it.
+A synthetic rule never satisfies a production request. Nothing here retrieves
+real data or proves a real right.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+from urllib.parse import urlsplit
+
+DENIED, SENT = "denied", "sent"
+
+
+def _time(value):
+    if type(value) is not str or not value.endswith("Z"):
+        raise ValueError("timestamp")
+    return datetime.fromisoformat(value[:-1] + "+00:00").astimezone(timezone.utc)
+
+
+@dataclass(frozen=True)
+class Rule:
+    """Per source and material: the exact collection and retention limits."""
+
+    source_id: str
+    material_id: str
+    url_prefixes: tuple
+    data_category: str
+    max_requests: int
+    window_seconds: int
+    cache_allowed: bool
+    attribution: str | None
+    storage_class: str | None   # None means no storage is authorized
+    access_role: str | None
+    retention_seconds: int | None
+    synthetic: bool = True
+
+
+@dataclass(frozen=True)
+class Outcome:
+    status: str
+    reasons: tuple = ()
+    evidence: dict | None = None
+
+
+def scrub_url(url):
+    """Return scheme, host and path only. Never keep userinfo, query or fragment."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.hostname}{parts.path}"
+
+
+class Gate:
+    def __init__(self, rules, decide, fetch, sink, clock):
+        self._rules = {(r.source_id, r.material_id): r for r in rules}
+        self._decide = decide
+        self._fetch = fetch
+        self._sink = sink
+        self._clock = clock
+        self._sent = {}
+        self._queue = []
+        self.log = []
+        self.outbound_calls = 0
+
+    def _record(self, code, request):
+        self.log.append({"code": code, "source_id": request.get("source_id"),
+                         "material_id": request.get("material_id")})
+
+    def _deny(self, request, *reasons):
+        self._record("denied:" + reasons[0], request)
+        return Outcome(DENIED, reasons)
+
+    def _allowed(self, request, operation, rule):
+        decision_request = {
+            "product_id": request["product_id"], "operation": operation,
+            "as_of": request["as_of"], "production": request["production"],
+            "fields": [{"path": request["field_path"],
+                        "sources": [{"source_id": rule.source_id, "material_id": rule.material_id}]}],
+        }
+        try:
+            return bool(self._decide(decision_request).allowed)
+        except Exception:
+            return False
+
+    def request(self, request):
+        keys = {"source_id", "material_id", "product_id", "field_path", "url", "as_of",
+                "production", "data_category", "credentialed", "store"}
+        if type(request) is not dict or set(request) != keys:
+            return self._deny({}, "request_shape_invalid")
+        try:
+            url = urlsplit(request["url"])
+            _time(request["as_of"])
+            valid = (url.scheme == "https" and url.hostname and url.username is None
+                     and url.password is None and not url.query and not url.fragment
+                     and type(request["production"]) is bool
+                     and type(request["credentialed"]) is bool and type(request["store"]) is bool)
+        except (ValueError, TypeError, AttributeError):
+            valid = False
+        if not valid:
+            return self._deny({"source_id": request.get("source_id")}, "request_shape_invalid")
+        rule = self._rules.get((request["source_id"], request["material_id"]))
+        if rule is None:
+            return self._deny(request, "no_rule")
+        if request["production"] and rule.synthetic:
+            return self._deny(request, "synthetic_rule_in_production")
+        clean = scrub_url(request["url"])
+        if not any(clean == p or clean.startswith(p if p.endswith("/") else p + "/")
+                   for p in rule.url_prefixes):
+            return self._deny(request, "url_out_of_scope")
+        if request["data_category"] != rule.data_category:
+            return self._deny(request, "data_category_mismatch")
+        if request["credentialed"]:
+            return self._deny(request, "credentialed_access_not_authorized")
+        if not self._allowed(request, "retrieve", rule):
+            return self._deny(request, "retrieve_not_permitted")
+        if request["store"]:
+            if (rule.storage_class is None or rule.access_role is None
+                    or rule.retention_seconds is None or rule.retention_seconds <= 0):
+                return self._deny(request, "retention_not_authorized")
+            if not self._allowed(request, "store", rule):
+                return self._deny(request, "store_not_permitted")
+        now = self._clock()
+        recent = [t for t in self._sent.get(rule.source_id, []) if now - t < rule.window_seconds]
+        if len(recent) >= rule.max_requests:
+            return self._deny(request, "request_limit_reached")
+        self._sent[rule.source_id] = recent + [now]
+
+        self.outbound_calls += 1
+        self._record("sent", request)
+        body = self._fetch(clean)
+        if type(body) is not bytes:
+            return self._deny(request, "response_not_bytes")
+        evidence = None
+        if request["store"]:
+            expires = datetime.fromtimestamp(now + rule.retention_seconds, timezone.utc)
+            evidence = {
+                "key": hashlib.sha256(body).hexdigest(),
+                "source_id": rule.source_id, "material_id": rule.material_id,
+                "storage_class": rule.storage_class, "access_role": rule.access_role,
+                "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "expires_epoch": now + rule.retention_seconds,
+                "attribution": rule.attribution, "cache_allowed": rule.cache_allowed,
+                "synthetic": rule.synthetic,
+            }
+            self._sink.put(evidence["key"], body, {k: v for k, v in evidence.items()})
+        return Outcome(SENT, (), evidence)
+
+    def enqueue(self, request):
+        """Queue a request. It is checked again when it runs."""
+        self._queue.append(request)
+
+    def cancel_source(self, source_id):
+        """Drop queued work for a source whose decision changed. Returns the count."""
+        kept = [r for r in self._queue if r.get("source_id") != source_id]
+        count = len(self._queue) - len(kept)
+        self._queue = kept
+        for _ in range(count):
+            self.log.append({"code": "cancelled", "source_id": source_id, "material_id": None})
+        return count
+
+    def run_queue(self):
+        queue, self._queue = self._queue, []
+        return [self.request(r) for r in queue]
+
+    def purge_expired(self):
+        """Delete stored evidence past its expiry. Returns the number deleted."""
+        now = self._clock()
+        return sum(1 for key, meta in list(self._sink.items())
+                   if meta["expires_epoch"] <= now and self._sink.delete(key))

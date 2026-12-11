@@ -1,0 +1,175 @@
+"""Synthetic tests for the CP-03.02 acquisition gate. No network, no real source."""
+import unittest
+
+from src.policy.acquisition_gate import Gate, Rule, scrub_url
+
+U = "urn:pya:synthetic:"
+BASE = "https://example.invalid/synthetic/alpha"
+
+
+class Verdict:
+    def __init__(self, allowed):
+        self.allowed = allowed
+
+
+class Sink:
+    def __init__(self):
+        self.data = {}
+
+    def put(self, key, body, meta):
+        self.data[key] = (body, meta)
+
+    def items(self):
+        return [(k, m) for k, (_, m) in self.data.items()]
+
+    def delete(self, key):
+        return self.data.pop(key, None) is not None
+
+
+def rule(**changes):
+    base = dict(source_id=U + "source:alpha", material_id=U + "material:page",
+                url_prefixes=(BASE,), data_category="public_page", max_requests=2,
+                window_seconds=60, cache_allowed=False, attribution="Synthetic Alpha",
+                storage_class="restricted", access_role="synthetic-reviewer",
+                retention_seconds=100)
+    base.update(changes)
+    return Rule(**base)
+
+
+def req(**changes):
+    base = {"source_id": U + "source:alpha", "material_id": U + "material:page",
+            "product_id": U + "product:p", "field_path": "identity.name",
+            "url": BASE + "/page", "as_of": "2026-01-01T00:00:00Z", "production": False,
+            "data_category": "public_page", "credentialed": False, "store": True}
+    base.update(changes)
+    return base
+
+
+class Harness:
+    def __init__(self, allow=("retrieve", "store"), rules=None, now=1000):
+        self.allow, self.now, self.sink, self.fetched, self.seen = set(allow), now, Sink(), [], []
+        self.gate = Gate(rules or [rule()], self.decide, self.fetch, self.sink, lambda: self.now)
+
+    def decide(self, r):
+        self.seen.append(r["operation"])
+        return Verdict(r["operation"] in self.allow)
+
+    def fetch(self, url):
+        self.fetched.append(url)
+        return b"synthetic body"
+
+
+class GateTest(unittest.TestCase):
+    def test_allowed_request_sends_and_stores_with_retention(self):
+        h = Harness()
+        out = h.gate.request(req())
+        self.assertEqual(out.status, "sent")
+        self.assertEqual(h.fetched, [BASE + "/page"])
+        self.assertEqual(out.evidence["expires_at"], "1970-01-01T00:18:20Z")
+        self.assertEqual(out.evidence["storage_class"], "restricted")
+        self.assertEqual(out.evidence["access_role"], "synthetic-reviewer")
+        self.assertEqual(out.evidence["attribution"], "Synthetic Alpha")
+        self.assertEqual(len(h.sink.data), 1)
+
+    def test_denied_or_unknown_retrieval_makes_zero_calls(self):
+        h = Harness(allow=())
+        self.assertEqual(h.gate.request(req()).reasons, ("retrieve_not_permitted",))
+        self.assertEqual((h.fetched, h.gate.outbound_calls, h.sink.data), ([], 0, {}))
+
+    def test_decide_error_denies(self):
+        def boom(_):
+            raise RuntimeError("secret detail")
+        h = Harness()
+        h.gate._decide = boom
+        out = h.gate.request(req())
+        self.assertEqual((out.status, h.gate.outbound_calls), ("denied", 0))
+        self.assertNotIn("secret", str(h.gate.log))
+
+    def test_request_shape_and_url_rules(self):
+        bad = [req(url="http://example.invalid/synthetic/alpha/p"),
+               req(url="https://user:pw@example.invalid/synthetic/alpha/p"),
+               req(url=BASE + "/p?token=abc"), req(url=BASE + "/p#x"), req(url=5),
+               req(as_of="yesterday"), req(production="no"), {"source_id": "x"}, "text"]
+        for r in bad:
+            h = Harness()
+            self.assertEqual(h.gate.request(r).status, "denied", r)
+            self.assertEqual(h.gate.outbound_calls, 0)
+
+    def test_scope_category_and_credentials(self):
+        cases = [(req(url="https://example.invalid/synthetic/alphabet/p"), "url_out_of_scope"),
+                 (req(url="https://example.invalid/other"), "url_out_of_scope"),
+                 (req(data_category="account_data"), "data_category_mismatch"),
+                 (req(credentialed=True), "credentialed_access_not_authorized"),
+                 (req(source_id=U + "source:none"), "no_rule")]
+        for r, code in cases:
+            h = Harness()
+            self.assertEqual(h.gate.request(r).reasons, (code,))
+            self.assertEqual(h.gate.outbound_calls, 0)
+
+    def test_storage_needs_store_permission_and_retention(self):
+        h = Harness(allow=("retrieve",))
+        self.assertEqual(h.gate.request(req()).reasons, ("store_not_permitted",))
+        self.assertEqual(h.gate.outbound_calls, 0)
+        h = Harness(rules=[rule(retention_seconds=None)])
+        self.assertEqual(h.gate.request(req()).reasons, ("retention_not_authorized",))
+        h = Harness(rules=[rule(storage_class=None)])
+        self.assertEqual(h.gate.request(req()).reasons, ("retention_not_authorized",))
+        h = Harness(allow=("retrieve",))
+        self.assertEqual(h.gate.request(req(store=False)).status, "sent")
+        self.assertEqual(h.sink.data, {})
+
+    def test_request_limit_per_window(self):
+        h = Harness()
+        self.assertEqual(h.gate.request(req(store=False)).status, "sent")
+        self.assertEqual(h.gate.request(req(store=False)).status, "sent")
+        self.assertEqual(h.gate.request(req(store=False)).reasons, ("request_limit_reached",))
+        h.now += 61
+        self.assertEqual(h.gate.request(req(store=False)).status, "sent")
+        self.assertEqual(h.gate.outbound_calls, 3)
+
+    def test_synthetic_rule_never_serves_production(self):
+        h = Harness()
+        self.assertEqual(h.gate.request(req(production=True)).reasons, ("synthetic_rule_in_production",))
+        self.assertEqual(h.gate.outbound_calls, 0)
+
+    def test_log_keeps_no_body_url_query_or_credentials(self):
+        h = Harness()
+        h.gate.request(req())
+        h.gate.request(req(url=BASE + "/p?token=SECRET"))
+        text = str(h.gate.log)
+        for word in ("SECRET", "synthetic body", "token", "http"):
+            self.assertNotIn(word, text)
+        self.assertEqual(scrub_url("https://u:p@example.invalid/a/b?q=1#f"), "https://example.invalid/a/b")
+
+    def test_revocation_cancels_queued_work(self):
+        h = Harness()
+        h.gate.enqueue(req(store=False))
+        h.gate.enqueue(req(store=False))
+        self.assertEqual(h.gate.cancel_source(U + "source:alpha"), 2)
+        self.assertEqual(h.gate.run_queue(), [])
+        self.assertEqual(h.gate.outbound_calls, 0)
+
+    def test_decision_change_after_enqueue_denies_at_run_time(self):
+        h = Harness()
+        h.gate.enqueue(req(store=False))
+        h.allow.clear()
+        self.assertEqual([o.status for o in h.gate.run_queue()], ["denied"])
+        self.assertEqual(h.gate.outbound_calls, 0)
+
+    def test_expired_evidence_is_purged(self):
+        h = Harness()
+        h.gate.request(req())
+        self.assertEqual(h.gate.purge_expired(), 0)
+        h.now += 100
+        self.assertEqual(h.gate.purge_expired(), 1)
+        self.assertEqual(h.sink.data, {})
+
+    def test_non_bytes_response_is_not_stored(self):
+        h = Harness()
+        h.gate._fetch = lambda url: "text"
+        self.assertEqual(h.gate.request(req()).reasons, ("response_not_bytes",))
+        self.assertEqual(h.sink.data, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
