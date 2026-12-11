@@ -176,6 +176,59 @@ class ManifestBindingTests(unittest.TestCase):
         with self.assertRaises(SnapshotError):
             verify_snapshot(missing, expected_manifest_sha256=trusted)
 
+    def rebind(self, outputs, manifest):
+        """Refresh output hashes and the manifest so only the target mismatch stays."""
+        outputs = dict(outputs)
+        outputs["catalog.json.gz"] = deterministic_gzip(outputs["catalog.json"])
+        manifest = deepcopy(manifest)
+        manifest["outputs"] = [
+            {"name": name, "bytes": len(outputs[name]),
+             "sha256": hashlib.sha256(outputs[name]).hexdigest()}
+            for name in ("catalog.json", "catalog.json.gz", "index.json")]
+        outputs["manifest.json"] = canonical_bytes(manifest)
+        return outputs, hashlib.sha256(outputs["manifest.json"]).hexdigest()
+
+    def test_verify_rejects_manifest_records_that_differ_from_the_catalog(self):
+        catalog = json.loads(self.outputs["catalog.json"])
+        catalog["records"][0]["payload"]["sentinel"] = "changed"
+        changed = dict(self.outputs, **{"catalog.json": canonical_bytes(catalog)})
+        tampered, trusted = self.rebind(changed, self.manifest)
+        with self.assertRaises(SnapshotError):
+            verify_snapshot(tampered, expected_manifest_sha256=trusted)
+        for field, value in (("revision", 7), ("notices", ["Synthetic notice that the catalog lacks."]),
+                             ("rights_projection_ref", "urn:pya:synthetic:rights:other")):
+            with self.subTest(field=field):
+                manifest = deepcopy(self.manifest)
+                manifest["records"][0][field] = value
+                tampered, trusted = self.rebind(self.outputs, manifest)
+                with self.assertRaises(SnapshotError):
+                    verify_snapshot(tampered, expected_manifest_sha256=trusted)
+        manifest = deepcopy(self.manifest)
+        manifest["records"].pop()
+        tampered, trusted = self.rebind(self.outputs, manifest)
+        with self.assertRaises(SnapshotError):
+            verify_snapshot(tampered, expected_manifest_sha256=trusted)
+
+    def test_verify_rejects_an_index_that_differs_from_the_catalog(self):
+        index = json.loads(self.outputs["index.json"])
+        for change in ("sha256", "revision", "drop"):
+            with self.subTest(change=change):
+                entries = deepcopy(index)
+                if change == "sha256":
+                    entries["entries"][0]["sha256"] = "0" * 64
+                elif change == "revision":
+                    entries["entries"][0]["revision"] += 1
+                else:
+                    entries["entries"].pop()
+                changed = dict(self.outputs, **{"index.json": canonical_bytes(entries)})
+                tampered, trusted = self.rebind(changed, self.manifest)
+                with self.assertRaises(SnapshotError):
+                    verify_snapshot(tampered, expected_manifest_sha256=trusted)
+        # The rebind helper alone must not break verification.
+        same, trusted = self.rebind(self.outputs, self.manifest)
+        self.assertEqual(verify_snapshot(same, expected_manifest_sha256=trusted),
+                         self.manifest)
+
 
 class RejectionTests(unittest.TestCase):
     def assert_rejected(self, value):
@@ -269,6 +322,22 @@ class RejectionTests(unittest.TestCase):
             canonical_bytes({"value": 1.5})
         self.assertEqual(canonical_bytes({"b": "1.50", "a": [2, None, True]}),
                          b'{"a":[2,null,true],"b":"1.50"}\n')
+
+
+    def test_canonical_bytes_rejects_cyclic_values(self):
+        # A timeout guards the old behavior, which looped forever.
+        script = ("import sys;sys.path.insert(0,sys.argv[1]);"
+                  "from src.publication.build import SnapshotError,canonical_bytes\n"
+                  "a={};a['self']=a;b=[];b.append(b);c={'k':[1]};c['k'].append(c)\n"
+                  "for v in (a,b,c):\n"
+                  " try:\n  canonical_bytes(v)\n except SnapshotError as e:\n"
+                  "  assert e.__cause__ is None and str(e)=='Value has no canonical JSON form'\n"
+                  " else:\n  raise SystemExit(2)\n")
+        subprocess.run([sys.executable, "-I", "-c", script, str(ROOT)], check=True,
+                       capture_output=True, text=True, timeout=30)
+        shared = [1]
+        self.assertEqual(canonical_bytes({"a": shared, "b": shared}),
+                         b'{"a":[1],"b":[1]}\n')
 
 
 if __name__ == "__main__":

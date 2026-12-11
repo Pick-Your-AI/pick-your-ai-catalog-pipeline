@@ -63,7 +63,8 @@ def canonical_bytes(value: object) -> bytes:
     numbers are rejected: callers must carry decimals as explicit strings so
     that encoding never rounds or reformats a significant value.
     """
-    _reject_inexact(value)
+    if not _reject_inexact(value):
+        raise SnapshotError("Value has no canonical JSON form")
     try:
         text = json.dumps(value, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=False, allow_nan=False)
@@ -74,21 +75,37 @@ def canonical_bytes(value: object) -> bytes:
     return text.encode("utf-8") + b"\n"
 
 
-def _reject_inexact(value: object) -> None:
-    pending = [value]
+def _reject_inexact(value: object) -> bool:
+    """Raise on inexact or unsupported values; return False on a cycle.
+
+    A container that is its own ancestor has no finite JSON form. The walk
+    tracks the open path so that it stops instead of looping forever; a
+    container shared by two branches (not a cycle) is still accepted.
+    """
+    pending: list[tuple[object, bool]] = [(value, False)]
+    path: set[int] = set()
     while pending:
-        item = pending.pop()
+        item, leaving = pending.pop()
+        if leaving:
+            path.discard(id(item))
+            continue
         kind = type(item)
+        if kind is dict or kind is list:
+            if id(item) in path:
+                return False
+            path.add(id(item))
+            pending.append((item, True))
         if kind is dict:
             if any(type(key) is not str for key in item):
                 raise SnapshotError("Object keys must be text")
-            pending.extend(item.values())
+            pending.extend((child, False) for child in item.values())
         elif kind is list:
-            pending.extend(item)
+            pending.extend((child, False) for child in item)
         elif kind is Decimal or kind is float:
             raise SnapshotError("Use integers or explicit decimal strings")
         elif kind not in (str, int, bool) and item is not None:
             raise SnapshotError("Unsupported JSON value type")
+    return True
 
 
 # Fixed gzip member header: deflate, no flags, mtime 0, max compression, OS
@@ -235,7 +252,8 @@ def build_snapshot(source: bytes) -> dict[str, bytes]:
         parsed = None
     if parsed is None:
         raise SnapshotError("Source set is not bounded exact JSON")
-    _reject_inexact(parsed)
+    if not _reject_inexact(parsed):
+        raise SnapshotError("Source set is not bounded exact JSON")
     data = _exact_keys(parsed, {
         "schema_version", "synthetic", "source_set_id", "parent_release",
         "component_revisions", "schema_versions", "decisions", "records"})
@@ -298,6 +316,10 @@ def verify_snapshot(outputs: dict[str, bytes], *, expected_manifest_sha256: str)
 
     A digest recomputed from the same untrusted outputs proves only internal
     consistency. This is integrity checking, not signature verification.
+    The manifest records and index.json must agree exactly with the records
+    in catalog.json. The source-set digest, decision ids and excluded count
+    describe the source set, which is not among the outputs, so they are
+    checked only through the trusted manifest digest.
     """
     if type(expected_manifest_sha256) is not str or not _DIGEST.fullmatch(
             expected_manifest_sha256):
@@ -329,4 +351,48 @@ def verify_snapshot(outputs: dict[str, bytes], *, expected_manifest_sha256: str)
         expanded = None
     if expanded != outputs["catalog.json"]:
         raise SnapshotError("Compressed projection differs from the catalog")
+    records = _catalog_records(outputs["catalog.json"])
+    record_hashes = [_sha256(canonical_bytes(record)) for record in records]
+    expected_records = [
+        {"id": r["id"], "revision": r["revision"], "sha256": h,
+         "provenance": r["provenance"],
+         "rights_projection_ref": r["rights_projection_ref"],
+         "notices": r["notices"]}
+        for r, h in zip(records, record_hashes)]
+    if manifest["records"] != expected_records:
+        raise SnapshotError("Manifest records differ from the catalog")
+    expected_index = canonical_bytes({
+        "schema_version": INDEX_SCHEMA_VERSION, "synthetic": True,
+        "entries": [{"id": r["id"], "revision": r["revision"], "sha256": h}
+                    for r, h in zip(records, record_hashes)]})
+    if outputs["index.json"] != expected_index:
+        raise SnapshotError("Index differs from the catalog")
     return manifest
+
+
+def _catalog_records(body: bytes) -> list[dict]:
+    """Return the records of a canonical synthetic catalog, or refuse it."""
+    try:
+        catalog = parse_untrusted_json(body, max_bytes=MAX_SOURCE_BYTES,
+                                       max_nodes=MAX_NODES)
+    except UnsafeJSONError:
+        catalog = None
+    if (type(catalog) is not dict
+            or set(catalog) != {"schema_version", "synthetic", "records"}
+            or catalog["schema_version"] != CATALOG_SCHEMA_VERSION
+            or catalog["synthetic"] is not True
+            or type(catalog["records"]) is not list
+            or not 1 <= len(catalog["records"]) <= MAX_RECORDS):
+        raise SnapshotError("Catalog is not a canonical synthetic catalog")
+    if canonical_bytes(catalog) != body:
+        raise SnapshotError("Catalog is not a canonical synthetic catalog")
+    required = {"id", "revision", "provenance", "rights_projection_ref",
+                "notices", "payload"}
+    ids = []
+    for record in catalog["records"]:
+        if type(record) is not dict or set(record) != required:
+            raise SnapshotError("Catalog is not a canonical synthetic catalog")
+        ids.append(_identifier(record["id"]))
+    if ids != sorted(set(ids)):
+        raise SnapshotError("Catalog is not a canonical synthetic catalog")
+    return catalog["records"]
