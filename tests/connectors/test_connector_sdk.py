@@ -15,6 +15,7 @@ import socket
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from jsonschema import Draft202012Validator
 
@@ -367,9 +368,29 @@ class SecretMatchTests(unittest.TestCase):
         self.assertEqual(self.run._redact(BASE + "?k=a%2Db"), BASE + "?k=a%2Db")
 
     def test_decoding_is_bounded_and_fails_closed(self):
-        deep = "%" + "25" * 10 + "41"
-        self.assertTrue(self.run._has_secret(deep))
-        self.assertFalse(self.run._has_secret("%252541"))
+        def nested(rounds, tail):
+            # Text that needs exactly `rounds` decode rounds to reach tail.
+            return "%" + "25" * (rounds - 1) + tail
+
+        # (a) A secret that decodes within four rounds is found.
+        within = SECRET.replace("-", nested(4, "2D"))
+        self.assertEqual(unquote(unquote(unquote(unquote(within)))), SECRET)
+        self.assertTrue(self.run._has_secret(within))
+        self.assertEqual(self.run._redact(BASE + "?k=" + within), "[redacted]")
+        # (b) A single chain that needs five or more rounds fails closed,
+        # also when the decoded text is harmless.
+        for rounds in (5, 6, 11):
+            for text in (SECRET.replace("-", nested(rounds, "2D")),
+                         "%" + "25" * (rounds - 1) + SECRET.replace("-", "%2D"),
+                         nested(rounds, "41")):
+                with self.subTest(rounds=rounds, text=text[:24]):
+                    self.assertTrue(self.run._has_secret(text))
+                    self.assertEqual(self.run._redact(BASE + "?k=" + text), "[redacted]")
+        # (c) Harmless text with no encoding left after four rounds is clean.
+        for text in (nested(4, "41"), "%252541", "a%2Db", "plain text"):
+            with self.subTest(text=text):
+                self.assertFalse(self.run._has_secret(text))
+                self.assertEqual(self.run._redact(BASE + "?k=" + text), BASE + "?k=" + text)
 
 
 class RedirectTests(unittest.TestCase):
