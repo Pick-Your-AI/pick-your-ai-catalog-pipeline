@@ -228,6 +228,14 @@ class ConsumerTests(unittest.TestCase):
         with self.assertRaises(PromotionError):
             read_current(self.store, CHANNEL, toy_verify)
 
+    def test_revoked_current_release_is_refused(self):
+        self.assertEqual(read_current(self.store, CHANNEL, toy_verify)["candidate_id"],
+                         self.parts[0]["candidate_id"])
+        self.store.mark_revoked(self.parts[0]["candidate_id"])
+        with self.assertRaises(PromotionError) as ctx:
+            read_current(self.store, CHANNEL, toy_verify)
+        self.assertEqual(str(ctx.exception), "current release is revoked")
+
     def test_swapped_manifest_is_rejected(self):
         other = candidate("other", 1)
         self.store._objects[self.store.current(CHANNEL)["manifest_sha256"]] = other[1]

@@ -256,13 +256,16 @@ def read_current(store: SyntheticMemoryStore, channel: str,
                  verify_signature: Callable[[bytes, bytes], bool]) -> dict:
     """Consumer-side check of what the channel points to.
 
-    Returns the candidate, manifest and object bytes only if the signature and
-    every hash verify. Unsigned, corrupted or missing data raises
-    PromotionError. A consumer never falls back to an unverified object.
+    Returns the candidate, manifest and object bytes only if the current
+    candidate is not revoked and the signature and every hash verify. A revoked
+    candidate, and unsigned, corrupted or missing data, raise PromotionError.
+    A consumer never falls back to an unverified or revoked object.
     """
     pointer = store.current(_identifier(channel))
     if pointer is None:
         raise PromotionError("channel has no current release")
+    if store.is_revoked(pointer["candidate_id"]):
+        raise PromotionError("current release is revoked")
     manifest = store.get_object(pointer["manifest_sha256"])
     signature = store.get_object(pointer["signature_sha256"])
     if manifest is None or signature is None or _sha256(manifest) != pointer["manifest_sha256"] \

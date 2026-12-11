@@ -12,7 +12,7 @@ Status: proposal. Everything here is synthetic. It is a rehearsal of the order o
 6. Upload the immutable objects, then the manifest and signature.
 7. Switch one conditional pointer. If another promotion won, nothing changes.
 
-Until step 7, nothing is discoverable as current. A failure at any step leaves the prior release current. `read_current` is the consumer side: it returns data only if the signature and every hash verify, and never falls back to an unverified object.
+Until step 7, nothing is discoverable as current. A failure at any step leaves the prior release current. `read_current` is the consumer side: it returns data only if the current candidate is not revoked and the signature and every hash verify. It refuses a revoked current release with a fixed-text error, and never falls back to an unverified or revoked object.
 
 ## Decisions that stay open
 
