@@ -21,7 +21,8 @@
     "relation": {"enum": ["first_better", "second_better", "indistinguishable", "not_assessed"], "description": "not_assessed unless the verdict is compatible. indistinguishable keeps a tie instead of an order."}
   },
   "allOf": [
-    {"if": {"properties": {"verdict": {"const": "compatible"}}}, "then": {"properties": {"relation": {"not": {"const": "not_assessed"}}, "reasons": {"maxItems": 0}}}, "else": {"properties": {"relation": {"const": "not_assessed"}, "reasons": {"minItems": 1}}}}
+    {"if": {"properties": {"verdict": {"const": "compatible"}}}, "then": {"properties": {"relation": {"not": {"const": "not_assessed"}}, "reasons": {"maxItems": 0}}}, "else": {"properties": {"relation": {"const": "not_assessed"}, "reasons": {"minItems": 1}}}},
+    {"if": {"required": ["verdict"], "properties": {"verdict": {"const": "withheld"}}}, "then": {"properties": {"subjects": {"items": {"$ref": "#/$defs/withheld_subject"}}}}, "else": {"properties": {"subjects": {"items": {"$ref": "#/$defs/shown_subject"}}}}}
   ],
   "$defs": {
     "synthetic_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"},
@@ -33,13 +34,27 @@
       "required": ["measurement_id", "evidence_label", "review", "state", "low", "high", "confidence_level", "excluded_configurations"],
       "properties": {
         "measurement_id": {"$ref": "#/$defs/synthetic_id"},
-        "evidence_label": {"enum": ["primary_documentation", "vendor_claim", "independent_measurement", "estimate"]},
-        "review": {"enum": ["independently_reviewed", "not_reviewed", "unknown"]},
-        "state": {"enum": ["measured", "unknown"]},
+        "evidence_label": {"enum": ["primary_documentation", "vendor_claim", "independent_measurement", "estimate", null], "description": "null only when the verdict is withheld."},
+        "review": {"enum": ["independently_reviewed", "not_reviewed", "unknown", null], "description": "null only when the verdict is withheld."},
+        "state": {"enum": ["measured", "unknown", null], "description": "null only when the verdict is withheld."},
         "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
         "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
         "confidence_level": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
-        "excluded_configurations": {"type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/synthetic_id"}}
+        "excluded_configurations": {"oneOf": [{"type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/synthetic_id"}}, {"type": "null"}], "description": "null only when the verdict is withheld."}
+      }
+    },
+    "withheld_subject": {
+      "description": "A subject of a withheld result: only the id is kept. Every field derived from the measurement is null.",
+      "properties": {
+        "evidence_label": {"type": "null"}, "review": {"type": "null"}, "state": {"type": "null"},
+        "low": {"type": "null"}, "high": {"type": "null"}, "confidence_level": {"type": "null"},
+        "excluded_configurations": {"type": "null"}
+      }
+    },
+    "shown_subject": {
+      "properties": {
+        "evidence_label": {"type": "string"}, "review": {"type": "string"}, "state": {"type": "string"},
+        "excluded_configurations": {"type": "array"}
       }
     },
     "measurement": {

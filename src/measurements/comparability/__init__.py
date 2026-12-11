@@ -76,6 +76,13 @@ def _reasons(a: Mapping, b: Mapping) -> dict[str, set]:
             found["insufficient_evidence"].add("measurement:absent")
         if item["review"] != "independently_reviewed":
             found["insufficient_evidence"].add("review:not_independent")
+        if item["evidence_label"] == "estimate":
+            # Estimate is a non-measured grade: it is never ordered.
+            found["insufficient_evidence"].add("evidence_label:estimate")
+    if a["state"] != "measured" or b["state"] != "measured":
+        # An absent measurement is never a negative result: no condition of
+        # it is compared, so it cannot make the pair incompatible.
+        return found
     for name, fields in _DIMENSIONS.items():
         values = [tuple(item[f] for f in fields) for item in (a, b)]
         if any(not all(_known(v) for v in tup) for tup in values):
@@ -88,20 +95,24 @@ def _reasons(a: Mapping, b: Mapping) -> dict[str, set]:
         found["incompatible"].add("direction:differs")
     if a["evidence_label"] != b["evidence_label"]:
         found["incompatible"].add("evidence_label:differs")
-    if a["state"] == "measured" and b["state"] == "measured":
-        for item in (a, b):
-            if item["n_runs"] is None or item["n_runs"] < 2:
-                found["insufficient_evidence"].add("statistic:insufficient_runs")
-            if item["confidence_level"] is None:
-                found["insufficient_evidence"].add("statistic:no_confidence_level")
-        if a["confidence_level"] is not None and b["confidence_level"] is not None \
-                and a["confidence_level"] != b["confidence_level"]:
-            found["incompatible"].add("statistic:differs")
+    for item in (a, b):
+        if item["n_runs"] is None or item["n_runs"] < 2:
+            found["insufficient_evidence"].add("statistic:insufficient_runs")
+        if item["confidence_level"] is None:
+            found["insufficient_evidence"].add("statistic:no_confidence_level")
+    if a["confidence_level"] is not None and b["confidence_level"] is not None \
+            and a["confidence_level"] != b["confidence_level"]:
+        found["incompatible"].add("statistic:differs")
     return found
 
 
-def _subject(item: Mapping, hide_values: bool) -> dict:
-    shown = item["state"] == "measured" and not hide_values
+def _subject(item: Mapping, withheld: bool) -> dict:
+    if withheld:
+        # Nothing derived from a withheld measurement is shown, only its id.
+        return {"measurement_id": item["measurement_id"], "evidence_label": None, "review": None,
+                "state": None, "low": None, "high": None, "confidence_level": None,
+                "excluded_configurations": None}
+    shown = item["state"] == "measured"
     return {"measurement_id": item["measurement_id"], "evidence_label": item["evidence_label"],
             "review": item["review"], "state": item["state"],
             "low": item["low"] if shown else None, "high": item["high"] if shown else None,
@@ -130,7 +141,12 @@ def compare(first: Mapping[str, Any], second: Mapping[str, Any], comparison_id: 
     found = _reasons(a, b)
     verdict = next((v for v in _PRECEDENCE if found[v]), "compatible")
     # Keep every reason, in a fixed order, so a consumer sees all of them.
-    reasons = sorted(set().union(*found.values())) if verdict != "compatible" else []
+    # Under withheld, only the source-use reasons are shown: other reasons
+    # are derived from the withheld measurement.
+    if verdict == "withheld":
+        reasons = sorted(found["withheld"])
+    else:
+        reasons = sorted(set().union(*found.values())) if verdict != "compatible" else []
     result = {
         "schema_version": ELIGIBILITY_VERSION, "synthetic": True, "publication_eligible": False,
         "comparison_id": comparison_id, "verdict": verdict, "reasons": reasons,

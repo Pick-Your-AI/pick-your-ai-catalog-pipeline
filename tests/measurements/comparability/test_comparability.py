@@ -75,6 +75,37 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(result["relation"], "not_assessed")
         self.assertEqual((result["subjects"][1]["low"], result["subjects"][1]["state"]), (None, "unknown"))
 
+    def test_absent_with_differing_conditions_is_not_incompatible(self):
+        other = absent("b", metric_id="urn:pya:synthetic:metric:latency", task_id="urn:pya:synthetic:task:two",
+                       direction="lower_is_better", evidence_label="vendor_claim")
+        for pair in ((m("a", "100", "110"), other), (other, m("a", "100", "110"))):
+            result = compare(*pair, "urn:pya:synthetic:cmp:16")
+            self.assertEqual(result["verdict"], "insufficient_evidence")
+            self.assertIn("measurement:absent", result["reasons"])
+            self.assertFalse([r for r in result["reasons"] if r.endswith(":differs")])
+
+    def test_estimate_is_never_ordered(self):
+        for first, second in (("estimate", "estimate"), ("estimate", "independent_measurement")):
+            result = compare(m("a", "100", "110", evidence_label=first), m("b", "50", "60", evidence_label=second),
+                             "urn:pya:synthetic:cmp:17")
+            self.assertNotEqual(result["verdict"], "compatible")
+            self.assertIn("evidence_label:estimate", result["reasons"])
+            self.assertEqual(result["relation"], "not_assessed")
+        result = compare(m("a", "100", "110", evidence_label="estimate"), m("b", "50", "60", evidence_label="estimate"),
+                         "urn:pya:synthetic:cmp:18")
+        self.assertEqual(result["verdict"], "insufficient_evidence")
+
+    def test_withheld_strips_every_derived_field(self):
+        ex = "urn:pya:synthetic:config:batch-64"
+        result = compare(m("a", "100", "110", display_use="denied", excluded_configurations=[ex]),
+                         m("b", "50", "60", review="not_reviewed", hardware_id=None), "urn:pya:synthetic:cmp:19")
+        self.assertEqual(result["verdict"], "withheld")
+        self.assertEqual(result["reasons"], ["source_use:denied"])
+        for subject in result["subjects"]:
+            self.assertEqual({k: v for k, v in subject.items() if k != "measurement_id"},
+                             {"evidence_label": None, "review": None, "state": None, "low": None, "high": None,
+                              "confidence_level": None, "excluded_configurations": None})
+
     def test_statistical_conditions(self):
         result = compare(m("a", "100", "110", n_runs=1), m("b", "50", "60"), "urn:pya:synthetic:cmp:7")
         self.assertEqual(result["verdict"], "insufficient_evidence")
