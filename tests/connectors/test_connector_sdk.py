@@ -278,6 +278,14 @@ class DestinationTests(unittest.TestCase):
             "https://api.example.invalid:8443/v1/models",
             "https://api.example.invalid/v1/modelsX",
             "https://api.example.invalid/v1/models/../admin",
+            "https://api.example.invalid/v1/models/..%2fadmin",
+            "https://api.example.invalid/v1/models/..%2Fadmin",
+            "https://api.example.invalid/v1/models/%2e%2e/admin",
+            "https://api.example.invalid/v1/models/%2E%2e/admin",
+            "https://api.example.invalid/v1/models/.%2e/admin",
+            "https://api.example.invalid/v1/models/%2e/x",
+            "https://api.example.invalid/v1/models/a%2fb",
+            "https://api.example.invalid/v1/models/a%5cb",
             "https://api.example.invalid/v1/models#frag",
             "https://API.example.invalid/v1/models",
             "https://api.example.invalid/v1/models/ x",
@@ -322,6 +330,41 @@ class RedirectTests(unittest.TestCase):
                 self.assertEqual(codes(result), ["destination_not_allowlisted"])
                 self.assertEqual(len(transport.requests), 1)
                 self.assertEqual(result.observations, ())
+
+    def test_encoded_traversal_redirects_are_refused(self):
+        for target in ("/v1/models/..%2fadmin", "/v1/models/%2e%2e/admin",
+                       "/v1/models/%2E%2E%2Fadmin", "/v1/models/%2e/x"):
+            with self.subTest(target=target):
+                transport = FakeTransport(
+                    {BASE: FetchResponse(302, location="https://api.example.invalid" + target)})
+                result = run(transport=transport)
+                self.assertEqual(codes(result), ["destination_not_allowlisted"])
+                self.assertEqual(len(transport.requests), 1)
+
+    def test_credentials_follow_the_destination_on_each_hop(self):
+        manifest = deepcopy(MANIFEST)
+        manifest["credentials"].append({"credential_id": "other_token", "purpose": "Synthetic."})
+        scope = manifest["scopes"][0]
+        scope["credential_ids"] = ["fixture_token", "other_token"]
+        scope["destinations"].append({"host": "api.example.invalid", "path_prefix": "/v2/models",
+                                      "credential_ids": ["other_token"]})
+        scope["destinations"].append({"host": "api.example.invalid", "path_prefix": "/v3/open"})
+        self.assertEqual(manifest_errors(manifest), [])
+        v2, v3 = "https://api.example.invalid/v2/models", "https://api.example.invalid/v3/open"
+        creds = {"fixture_token": SECRET, "other_token": SECRET + "-b"}
+        responses = {BASE: FetchResponse(302, location=v2),
+                     v2: FetchResponse(302, location=v3),
+                     v3: FetchResponse(200, page([{"name": "Aurora", "version": "1"}]))}
+        transport = FakeTransport(responses)
+        result = run(transport=transport, manifest=manifest, credentials=creds)
+        self.assertEqual(result.failures, ())
+        self.assertEqual([dict(r.credentials) for r in transport.requests],
+                         [{"fixture_token": SECRET}, {"other_token": SECRET + "-b"}, {}])
+
+    def test_destination_credential_must_be_in_scope(self):
+        manifest = deepcopy(MANIFEST)
+        manifest["scopes"][0]["destinations"][0]["credential_ids"] = ["other_token"]
+        self.assertTrue(manifest_errors(manifest))
 
     def test_redirect_chain_is_bounded(self):
         responses = {BASE: FetchResponse(302, location=BASE + "/a"),

@@ -48,6 +48,9 @@ def manifest_errors(manifest):
         if not set(scope["credential_ids"]) <= set(declared):
             errors.append("scope refers to an undeclared credential")
         used.update(scope["credential_ids"])
+        for dest in scope["destinations"]:
+            if not set(dest.get("credential_ids", [])) <= set(scope["credential_ids"]):
+                errors.append("destination refers to a credential outside its scope")
     if set(declared) - used:
         errors.append("declared credential is not used by any scope")
     return errors

@@ -49,11 +49,13 @@ A manifest declares, for one adapter:
 - `quotas`: requests per run, pages per scope, response bytes, timeout seconds,
   redirects and observations per run. All have upper limits;
 - `scopes`: each with `product_id`, `source_id`, `material_id`, the exact
-  `field_paths`, the allowlisted `destinations` (exact host and path prefix) and
+  `field_paths`, the allowlisted `destinations` (exact host and path prefix, and
+  the optional `credential_ids` the transport may get for that destination) and
   the `credential_ids` the scope may use.
 
 `manifest_errors()` also rejects duplicate scope or credential ids, a scope that
-uses an undeclared credential, and a declared credential that no scope uses.
+uses an undeclared credential, a destination that lists a credential its scope
+does not list, and a declared credential that no scope uses.
 
 ## Runtime rules
 
@@ -68,7 +70,8 @@ uses an undeclared credential, and a declared credential that no scope uses.
   Verdict reason codes that are not short plain codes are dropped.
 - **Destinations.** Only `https`, an exact allowlisted host, no user info, no
   port, no fragment, a path inside the allowlisted prefix, and no `.` or `..`
-  segments. Redirects are not followed by the transport. The runtime checks each
+  segments, also when percent-encoded (each segment is decoded once; a segment
+  that decodes to `.`, `..`, or text with `/` or `\` is refused). Redirects are not followed by the transport. The runtime checks each
   redirect target with the same rules, rechecks rights, and stops after
   `max_redirects`.
 - **Limits.** The runtime enforces the request, page, byte, redirect and
@@ -76,7 +79,9 @@ uses an undeclared credential, and a declared credential that no scope uses.
   and `max_response_bytes` to the transport; the transport must enforce the
   timeout, because a library cannot stop a call that is in progress.
 - **Credentials.** `credentials` must match the declared ids exactly. The
-  transport gets a read-only map with only the scope's credentials. The adapter
+  transport gets a read-only map with only the credentials of the destination
+  being called, checked again on each redirect hop. A destination with no
+  `credential_ids` gets none. The adapter
   never gets credentials. A URL that contains a credential value is refused
   before the request. An observation that contains a credential value is
   rejected. Receipts and failures do not contain credential values.

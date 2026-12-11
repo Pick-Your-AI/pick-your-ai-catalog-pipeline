@@ -192,6 +192,15 @@
                   "type": "string",
                   "pattern": "^/[A-Za-z0-9._~/-]*$",
                   "maxLength": 200
+                },
+                "credential_ids": {
+                  "description": "Credentials the transport may receive for a request to this destination. Each id must also be in the scope credential_ids. Absent or empty means none.",
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                  }
                 }
               }
             }

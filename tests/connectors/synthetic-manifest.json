@@ -23,7 +23,8 @@
       "source_id": "urn:pya:synthetic:source:fixture-registry",
       "material_id": "urn:pya:synthetic:material:fixture-model-metadata",
       "field_paths": ["metadata.name", "metadata.version"],
-      "destinations": [{"host": "api.example.invalid", "path_prefix": "/v1/models"}],
+      "destinations": [{"host": "api.example.invalid", "path_prefix": "/v1/models",
+                        "credential_ids": ["fixture_token"]}],
       "credential_ids": ["fixture_token"]
     }
   ]

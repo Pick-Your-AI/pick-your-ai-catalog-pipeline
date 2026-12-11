@@ -29,7 +29,7 @@ import json
 import re
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from src.connectors.manifest import load_manifest
 from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
@@ -211,27 +211,31 @@ class _Run:
     def _has_secret(self, text):
         return any(secret in text for secret in self.secrets)
 
-    def _allowed_url(self, scope, url):
+    def _match_destination(self, scope, url):
+        """Return the allowlisted destination that matches url, or None."""
         if type(url) is not str or len(url) > 2048:
-            return False
+            return None
         try:
             parts = urlsplit(url)
             port = parts.port
         except ValueError:
-            return False
+            return None
         if (parts.scheme != "https" or parts.username is not None or parts.password is not None
                 or port is not None or parts.fragment or parts.geturl() != url
                 or _PATH_CHARS.fullmatch(parts.path) is None
-                or _QUERY_CHARS.fullmatch(parts.query) is None
-                or "/../" in parts.path + "/" or "/./" in parts.path + "/"):
-            return False
+                or _QUERY_CHARS.fullmatch(parts.query) is None):
+            return None
+        for segment in parts.path.split("/"):
+            decoded = unquote(segment)
+            if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
+                return None
         host = parts.netloc
         for dest in scope["destinations"]:
             prefix = dest["path_prefix"]
             if host == dest["host"] and (parts.path == prefix or parts.path.startswith(
                     prefix if prefix.endswith("/") else prefix + "/")):
-                return True
-        return False
+                return dest
+        return None
 
     def _rights(self, scope, as_of):
         request = {
@@ -282,11 +286,14 @@ class _Run:
     def fetch(self, scope, url):
         """Fetch one page, following redirects only inside the allowlist."""
         sid = scope["scope_id"]
-        allowed_creds = MappingProxyType(
-            {key: self.credentials[key] for key in scope["credential_ids"]})
         for _hop in range(self.quotas["max_redirects"] + 1):
-            if not self._allowed_url(scope, url):
+            dest = self._match_destination(scope, url)
+            if dest is None:
                 raise _Stop(Failure("destination_not_allowlisted", sid))
+            # Only the credentials the manifest ties to this destination, per hop.
+            allowed_creds = MappingProxyType(
+                {key: self.credentials[key] for key in dest.get("credential_ids", ())
+                 if key in scope["credential_ids"]})
             if self._has_secret(url):
                 raise _Stop(Failure("credential_in_url", sid))
             if self.requests >= self.quotas["max_requests_per_run"]:
