@@ -14,6 +14,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
 | [Architecture](docs/ARCHITECTURE.md), [research handoffs](docs/RESEARCH_HANDOFFS.md) | Authority boundaries, claims, rights and consumer acceptance. |
+| [Deployment decision packet](docs/deployment-decision-packet.md) | CP-01.04 workload, trust boundaries, options and prerequisites; D-010 and D-015 stay awaiting decision. |
 | [Backlog](planning/project-backlog.json), [decisions](planning/decision-register.json), [coverage](planning/coverage-matrix.json), [release baseline](planning/release-manifest.json) | Stable local scope and decisions. Live issue state and ownership require GitHub readback. |
 | [Examples](examples/), [tests](tests/), [tools](scripts/), [offline modules](src/) | Synthetic fixtures and implementation checks, not accepted source-use or production receipts. |
 | [CES qualification](docs/pilots/ces-2027-source-qualification.md) | Dated source-specific no-fit evidence; not a feed approval. |
