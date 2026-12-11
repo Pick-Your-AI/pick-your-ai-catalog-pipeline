@@ -1,0 +1,202 @@
+"""Tests for the synthetic CP-10.03 lifecycle, rollback and withdrawal draft."""
+import hashlib
+import unittest
+
+from src.publication.lifecycle import (
+    Gates, LifecycleError, ReleaseHistory, SERVING_PATHS, WithdrawalLedger,
+    retention_for, servable_fields)
+
+CH = "urn:pya:synthetic:channel:pilot"
+
+
+def rid(n):
+    return "urn:pya:synthetic:release:r%d" % n
+
+
+def fid(n):
+    return "urn:pya:synthetic:field:f%d" % n
+
+
+def digest(n):
+    return hashlib.sha256(b"payload-%d" % n).hexdigest()
+
+
+def gates(bad_integrity=(), no_rights=()):
+    return Gates(
+        rights_eligible=lambda r, fields, ch: r not in no_rights,
+        integrity_ok=lambda r, d: r not in bad_integrity and any(d == digest(n) for n in range(20)))
+
+
+def build(count=3, fields=None):
+    history, ledger = ReleaseHistory(), WithdrawalLedger()
+    for n in range(1, count + 1):
+        history.promote(rid(n), CH, n, digest(n), fields or [fid(1), fid(2), fid(n + 10)], ledger)
+    return history, ledger
+
+
+class StateTests(unittest.TestCase):
+    def test_promotion_supersedes_prior(self):
+        history, _ = build(2)
+        self.assertEqual(history.release(rid(1))["state"], "superseded")
+        self.assertEqual(history.current(CH), rid(2))
+
+    def test_states_are_distinct_and_have_separate_retention(self):
+        for state in ("superseded", "faulty", "withdrawn", "legally_restricted"):
+            rule = retention_for(state)
+            self.assertIn("payload_discoverable", rule)
+            self.assertIn("audit_discoverable", rule)
+        self.assertTrue(retention_for("superseded")["payload_discoverable"])
+        for state in ("faulty", "withdrawn", "legally_restricted"):
+            self.assertFalse(retention_for(state)["payload_discoverable"])
+        self.assertTrue(retention_for("withdrawn")["audit_discoverable"])
+        with self.assertRaises(LifecycleError):
+            retention_for("deleted")
+
+    def test_marking_current_clears_channel_and_keeps_audit(self):
+        history, ledger = build(2)
+        entry = history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        self.assertIsNone(history.current(CH))
+        self.assertTrue(entry["was_current"])
+        self.assertEqual(entry["affected_channels"], [CH])
+        self.assertEqual(entry["consumer_acknowledgement"], {"duty": "notify", "status": "pending", "acknowledged_by": []})
+        self.assertEqual(history.release(rid(2))["state"], "faulty")
+        self.assertEqual(history.audit()[-1]["release_id"], rid(2))
+
+    def test_faulty_release_is_not_withdrawal_of_fields(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        self.assertFalse(ledger.withdrawn(fid(1)))
+
+    def test_stronger_state_is_not_lowered_and_bad_input_fails(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        for args in (("superseded", "A valid reason text"), ("faulty", "short")):
+            with self.assertRaises(LifecycleError):
+                history.mark(rid(1), *args, ledger)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(9), "faulty", "A valid reason text", ledger)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(1), "withdrawn", "A valid reason text", ledger, field_ids=[fid(99)])
+
+    def test_bad_promotions_fail(self):
+        history, ledger = build(1)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(1), CH, 5, digest(5), [fid(1)], ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(5), CH, 1, digest(5), [fid(1)], ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(5), CH, 5, "ABC", [fid(1)], ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(5), CH, 5, digest(5), [fid(1), fid(1)], ledger)
+
+
+class RollbackTests(unittest.TestCase):
+    def test_restore_last_eligible_after_corrupted_publication(self):
+        history, ledger = build(3)
+        history.mark(rid(3), "faulty", "Corrupted publication found", ledger)
+        result = history.rollback(CH, gates(bad_integrity={rid(2)}), ledger)
+        self.assertEqual(result["release_id"], rid(1))
+        self.assertEqual(result["skipped"], [{"release_id": rid(3), "reason": "state_faulty"},
+                                             {"release_id": rid(2), "reason": "integrity_failed"}])
+        self.assertEqual(history.current(CH), rid(1))
+        actions = [e["action"] for e in history.audit()]
+        self.assertEqual(actions[-2:], ["marked", "rolled_back"])
+        self.assertEqual(history.release(rid(3))["state"], "faulty")
+
+    def test_latest_valid_release_can_be_ineligible_after_rights_change(self):
+        history, ledger = build(3)
+        history.mark(rid(3), "faulty", "Corrupted publication found", ledger)
+        result = history.rollback(CH, gates(no_rights={rid(2)}), ledger)
+        self.assertEqual(result["release_id"], rid(1))
+        self.assertIn({"release_id": rid(2), "reason": "rights_not_eligible"}, result["skipped"])
+
+    def test_no_eligible_release_leaves_channel_empty(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger)
+        result = history.rollback(CH, gates(no_rights={rid(1)}), ledger)
+        self.assertEqual((result["outcome"], result["release_id"]), ("no_eligible_release", None))
+        self.assertIsNone(history.current(CH))
+        self.assertEqual(history.audit()[-1]["action"], "rollback_no_eligible_release")
+
+    def test_gate_failure_or_wrong_answer_is_not_eligible(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        broken = Gates(rights_eligible=lambda r, f, c: 1 / 0, integrity_ok=lambda r, d: True)
+        self.assertEqual(history.rollback(CH, broken, ledger)["outcome"], "no_eligible_release")
+        truthy = Gates(rights_eligible=lambda r, f, c: "yes", integrity_ok=lambda r, d: True)
+        self.assertEqual(history.rollback(CH, truthy, ledger)["outcome"], "no_eligible_release")
+
+    def test_rollback_needs_gates_and_a_cleared_channel(self):
+        history, ledger = build(2)
+        with self.assertRaises(LifecycleError):
+            history.rollback(CH, gates(), ledger)
+        history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        with self.assertRaises(LifecycleError):
+            history.rollback(CH, None, ledger)
+        with self.assertRaises(TypeError):
+            Gates(rights_eligible=lambda r, f, c: True)
+
+    def test_rollback_skips_release_holding_a_withdrawn_field(self):
+        history, ledger = build(3)
+        history.mark(rid(3), "faulty", "Corrupted publication found", ledger)
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(1)])
+        result = history.rollback(CH, gates(), ledger)
+        self.assertEqual(result["outcome"], "no_eligible_release")
+        reasons = {s["release_id"]: s["reason"] for s in result["skipped"]}
+        self.assertEqual(reasons[rid(1)], "withdrawn_field")
+
+    def test_withdrawn_release_never_returns_by_rollback(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "legally_restricted", "Rights holder objection", ledger)
+        history.rollback(CH, gates(), ledger)
+        history.mark(rid(1), "faulty", "Another fault found", ledger)
+        again = history.rollback(CH, gates(), ledger)
+        self.assertEqual(again["outcome"], "no_eligible_release")
+        self.assertEqual(history.release(rid(2))["state"], "legally_restricted")
+
+    def test_acknowledgement_is_recorded_as_pending_only(self):
+        history, ledger = build(2)
+        entry = history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(12)])
+        self.assertEqual(entry["consumer_acknowledgement"]["duty"], "required")
+        self.assertEqual(entry["consumer_acknowledgement"]["status"], "pending")
+        history.rollback(CH, gates(), ledger)
+        self.assertEqual(history.audit()[-1]["consumer_acknowledgement"]["acknowledged_by"], [])
+
+
+class WithdrawnFieldTests(unittest.TestCase):
+    def test_withdrawn_field_blocked_on_every_serving_path(self):
+        history, ledger = build(2)
+        old = history.release(rid(1))
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger, field_ids=[fid(1)])
+        for path in SERVING_PATHS:
+            served = servable_fields(path, old, ledger)
+            self.assertNotIn(fid(1), served, path)
+            self.assertIn(fid(2), served, path)
+
+    def test_stale_snapshot_of_a_restricted_release_serves_nothing(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "legally_restricted", "Rights holder objection", ledger)
+        for path in SERVING_PATHS:
+            self.assertEqual(servable_fields(path, history.release(rid(2)), ledger), frozenset())
+
+    def test_withdrawn_field_cannot_return_in_a_new_release(self):
+        history, ledger = build(2)
+        history.mark(rid(2), "withdrawn", "Source terms changed", ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(3), CH, 3, digest(3), [fid(1)], ledger)
+        history.promote(rid(3), CH, 3, digest(3), [fid(50)], ledger)
+        self.assertEqual(history.current(CH), rid(3))
+
+    def test_ledger_has_no_way_to_remove(self):
+        self.assertFalse(any(name in dir(WithdrawalLedger) for name in ("remove", "discard", "clear", "restore", "pop")))
+
+    def test_unknown_path_fails(self):
+        history, ledger = build(1)
+        with self.assertRaises(LifecycleError):
+            servable_fields("mirror", history.release(rid(1)), ledger)
+
+
+if __name__ == "__main__":
+    unittest.main()
