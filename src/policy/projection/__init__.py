@@ -5,8 +5,9 @@ It asks the injected ``decide`` callable about each field on its own, with that
 field's own sources, once for each operation the channel maps to. Every
 operation must be allowed. A shared provenance list never clears another field.
 ``decide(request) -> object with .allowed, .reasons, .decision_refs, .notice_ids``
-fits the CP-03.01 evaluator through ``functools.partial(evaluate, registry)``.
-This module does not import it.
+fits the CP-03.01 evaluator (draft PR #135, not merged) through
+``functools.partial(evaluate, registry)``. ``CHANNEL_OPERATION`` uses that
+evaluator's operation names. This module does not import it.
 
 Rules:
 - A field that is not allowed for the channel is withheld, not published.
@@ -26,15 +27,18 @@ import gzip
 import json
 
 # Draft mapping of release channel to source-use operations. Each value uses
-# only the operation enum of schemas/v0.1/source-use-decision.schema.json.
+# only the OPERATIONS vocabulary of the CP-03.01 evaluator
+# (src/policy/source_use.py in draft PR #135, not merged yet). It does not use
+# the legacy operation list of schemas/v0.1/source-use-decision.schema.json;
+# that evaluator denies any operation outside its own list.
 # A field is published for a channel only if EVERY listed operation is
 # allowed (fail closed). The owner must confirm this mapping. [gap] It is not
 # an accepted rule.
 CHANNEL_OPERATION = {
-    "public_web_display": ("display", "commercial_use"),
-    "browser_bundled_json": ("redistribute",),
-    "downloadable_export": ("redistribute",),
-    "api_delivery": ("redistribute",),
+    "public_web_display": ("commercial_display",),
+    "browser_bundled_json": ("commercial_display", "redistribute"),
+    "downloadable_export": ("export", "redistribute"),
+    "api_delivery": ("export", "redistribute"),
 }
 NOTICE_KEYS = ("credit", "link", "license", "change_indication")
 FIELD_KEYS = {"path", "value", "sources", "derived_from", "mandatory"}

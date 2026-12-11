@@ -10,7 +10,14 @@ from src.policy.projection import (CHANNEL_OPERATION, ProjectionError, compress,
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = json.loads((ROOT / "schemas" / "publication-projection.schema.json").read_text())
-SOURCE_USE = json.loads((ROOT / "schemas" / "v0.1" / "source-use-decision.schema.json").read_text())
+# Copied from OPERATIONS in src/policy/source_use.py on branch
+# contrib/AIalliAI/cp03-source-use-registry (CP-03.01, draft PR #135, head
+# 97080a2). PR #135 is not merged. Re-check this copy when PR #135 merges.
+# The legacy list in schemas/v0.1/source-use-decision.schema.json is NOT the
+# evaluator's vocabulary.
+CP0301_OPERATIONS = (
+    "retrieve", "store", "internal_use", "commercial_display", "cache", "export", "redistribute",
+)
 U = "urn:pya:synthetic:"
 AS_OF = "2026-01-01T00:00:00Z"
 NOTICE = {"credit": "Synthetic Alpha", "link": "https://example.invalid/synthetic/alpha",
@@ -54,37 +61,48 @@ def build(fields, channel="public_web_display", allow=None, notices=NOTICES):
     return project(record(*fields), channel, AS_OF, notices, decider), decider
 
 
-def source_use_operations(node):
-    """Return the operation enum of the source-use decision schema."""
-    if isinstance(node, dict):
-        if "operation" in node and isinstance(node["operation"], dict) and "enum" in node["operation"]:
-            return set(node["operation"]["enum"])
-        for child in node.values():
-            found = source_use_operations(child)
-            if found:
-                return found
-    return set()
+class EvaluatorShaped:
+    """Shaped like CP-03.01 ``evaluate`` with a fully permissive registry.
+
+    Like that evaluator, it denies any operation outside its OPERATIONS list.
+    """
+
+    def __init__(self):
+        self.seen = []
+
+    def __call__(self, request):
+        self.seen.append(request)
+        if request["operation"] not in CP0301_OPERATIONS:
+            return Verdict(False)
+        return Verdict(True, [(U + "decision:a", 1)], [(U + "decision:a", "n1")])
 
 
 class ChannelMappingTest(unittest.TestCase):
-    def test_every_mapped_operation_is_a_source_use_operation(self):
-        known = source_use_operations(SOURCE_USE)
-        self.assertEqual(known, {"retrieve", "retain", "display", "redistribute", "commercial_use",
-                                 "derive"})
+    def test_every_mapped_operation_is_a_cp0301_operation(self):
         for channel, operations in CHANNEL_OPERATION.items():
             self.assertIs(type(operations), tuple, channel)
             self.assertTrue(operations, channel)
-            self.assertLessEqual(set(operations), known, channel)
+            self.assertEqual(len(operations), len(set(operations)), channel)
+            self.assertLessEqual(set(operations), set(CP0301_OPERATIONS), channel)
 
-    def test_public_display_needs_every_mapped_operation(self):
-        # Fail closed: display alone, or commercial use alone, is not enough.
-        for allow in ([("display", "a")], [("commercial_use", "a")]):
-            p, _ = build([field("a")], allow=allow)
-            self.assertEqual(p["fields"], [])
-            self.assertEqual(p["withheld"], [{"path": "a", "reasons": ["not_permitted_for_channel"]}])
-        p, decider = build([field("a")], allow=[("display", "a"), ("commercial_use", "a")])
-        self.assertEqual([f["path"] for f in p["fields"]], ["a"])
-        self.assertEqual(sorted(r["operation"] for r in decider.seen), ["commercial_use", "display"])
+    def test_permissive_cp0301_shaped_decider_publishes_on_every_channel(self):
+        for channel in CHANNEL_OPERATION:
+            decider = EvaluatorShaped()
+            p = project(record(field("a")), channel, AS_OF, NOTICES, decider)
+            self.assertEqual([f["path"] for f in p["fields"]], ["a"], channel)
+            self.assertEqual(p["withheld"], [], channel)
+            self.assertEqual(sorted(r["operation"] for r in decider.seen),
+                             sorted(CHANNEL_OPERATION[channel]), channel)
+
+    def test_every_mapped_operation_must_be_allowed(self):
+        # Fail closed: allowing all but one mapped operation is not enough.
+        for channel, operations in CHANNEL_OPERATION.items():
+            for missing in operations:
+                allow = [(op, "a") for op in operations if op != missing]
+                p, _ = build([field("a")], channel, allow=allow)
+                self.assertEqual(p["fields"], [], (channel, missing))
+                self.assertEqual(p["withheld"],
+                                 [{"path": "a", "reasons": ["not_permitted_for_channel"]}])
 
 
 class ProjectionTest(unittest.TestCase):
@@ -107,13 +125,13 @@ class ProjectionTest(unittest.TestCase):
         self.assertTrue(all(len(r["fields"]) == 1 for r in decider.seen))
 
     def test_unpermitted_field_is_withheld_not_published(self):
-        p, _ = build([field("a"), field("b")], allow=[("display", "a"), ("commercial_use", "a")])
+        p, _ = build([field("a"), field("b")], allow=[("commercial_display", "a")])
         self.assert_schema(p)
         self.assertEqual([f["path"] for f in p["fields"]], ["a"])
         self.assertEqual(p["withheld"], [{"path": "b", "reasons": ["not_permitted_for_channel"]}])
 
     def test_channels_are_separate(self):
-        allow = [("display", "a"), ("commercial_use", "a")]
+        allow = [("commercial_display", "a")]
         shown, _ = build([field("a")], "public_web_display", allow)
         bundled, _ = build([field("a")], "browser_bundled_json", allow)
         export, _ = build([field("a")], "downloadable_export", allow)
@@ -125,12 +143,12 @@ class ProjectionTest(unittest.TestCase):
 
     def test_mandatory_field_withheld_rejects_record(self):
         with self.assertRaises(ProjectionError) as ctx:
-            build([field("a", mandatory=True), field("b")], allow=[("display", "b"), ("commercial_use", "b")])
+            build([field("a", mandatory=True), field("b")], allow=[("commercial_display", "b")])
         self.assertEqual(str(ctx.exception), "mandatory_field_withheld")
 
     def test_derived_field_needs_its_inputs(self):
         derived = field("total", derived_from=["a"])
-        p, _ = build([field("a"), derived], allow=[("display", "total"), ("commercial_use", "total")])
+        p, _ = build([field("a"), derived], allow=[("commercial_display", "total")])
         self.assertEqual(p["fields"], [])
         self.assertEqual({w["path"]: w["reasons"] for w in p["withheld"]},
                          {"a": ["not_permitted_for_channel"], "total": ["derived_input_withheld"]})

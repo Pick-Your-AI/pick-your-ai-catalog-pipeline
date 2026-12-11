@@ -17,14 +17,18 @@ Work item: CP-03.03. This is a draft for offline code. It publishes nothing and 
 
 | Channel | Source-use operations (all must be allowed) |
 | --- | --- |
-| `public_web_display` | `display` and `commercial_use` |
-| `browser_bundled_json` | `redistribute` |
-| `downloadable_export` | `redistribute` |
-| `api_delivery` | `redistribute` |
+| `public_web_display` | `commercial_display` |
+| `browser_bundled_json` | `commercial_display` and `redistribute` |
+| `downloadable_export` | `export` and `redistribute` |
+| `api_delivery` | `export` and `redistribute` |
 
-Each operation comes from the operation list in `schemas/v0.1/source-use-decision.schema.json` (`retrieve`, `retain`, `display`, `redistribute`, `commercial_use`, `derive`). A test checks this. When a channel lists more than one operation, the field is asked about each operation, and the field is withheld unless every operation is allowed.
+The mapping targets the operation vocabulary of the CP-03.01 source-use registry: `OPERATIONS` in `src/policy/source_use.py` (draft PR #135, not merged). That list is `retrieve`, `store`, `internal_use`, `commercial_display`, `cache`, `export`, `redistribute`. The CP-03.01 evaluator denies any other operation. A test keeps a copy of this list and checks the mapping against it. The copy must be checked again when PR #135 merges.
 
-[gap] This mapping is a draft. The owner must confirm it before any real use. Open points for the owner: whether the export and API channels also need `commercial_use`, and whether a channel needs `derive`.
+The operation list in `schemas/v0.1/source-use-decision.schema.json` (`retrieve`, `retain`, `display`, `redistribute`, `commercial_use`, `derive`) is the legacy list. The mapping does not use it.
+
+When a channel lists more than one operation, the field is asked about each operation, and the field is withheld unless every operation is allowed.
+
+[gap] This mapping is a draft. The owner must confirm it before any real use. Open points for the owner: whether the browser-bundled channel needs `redistribute` as well as `commercial_display`, whether the export and API channels need `export` and `redistribute` or only one of them, and whether any channel also needs `cache`.
 
 ## Limits
 
