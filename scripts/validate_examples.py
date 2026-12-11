@@ -21,6 +21,10 @@ SCHEMA_MAP = {
     "synthetic-source-rights.json": "source-use-decision.schema.json",
     "synthetic-release.json": "release-manifest.schema.json",
 }
+# CP-03.01 source-and-use decision registry fixture. Its schema is the
+# checked-in contract at ROOT, not a copy under the validated root.
+REGISTRY_FIXTURE = "synthetic/source-decisions.json"
+REGISTRY_SCHEMA = ROOT / "schemas" / "source-use-decision.schema.json"
 
 
 def _unique_object(pairs):
@@ -263,11 +267,45 @@ def _check_dates(value, errors, prefix=""):
             _check_dates(item, errors, prefix + str(i) + "/")
 
 
+def registry_fixture_errors(root=ROOT):
+    """Check the synthetic CP-03.01 registry fixture: schema and synthetic markers.
+
+    Policy semantics are tested in tests/policy/. This check never grants a use.
+    """
+    name = REGISTRY_FIXTURE
+    try:
+        registry = read_json(Path(root) / "examples" / name)
+        schema = read_json(REGISTRY_SCHEMA)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return [f"{name}: {exc}"]
+    errors = [f"{name}: {message}" for message in schema_errors(registry, schema)]
+    if errors:
+        return errors
+    if registry["synthetic"] is not True or not _synthetic_identity(registry["registry_id"]):
+        errors.append(f"{name}: registry must keep synthetic=true and a synthetic identity")
+    for decision in registry["decisions"]:
+        if decision["synthetic"] is not True:
+            errors.append(f"{name}: every fixture decision must keep synthetic=true")
+        identities = [decision["id"], decision["product_id"], decision["source"]["source_id"],
+                      decision["authority"]["recorded_by"], *decision["source"]["material_ids"]]
+        if not all(_synthetic_identity(value) for value in identities):
+            errors.append(f"{name}: fixture decision identities must be synthetic")
+        for url in (decision["source"]["terms_ref"], decision["authority"]["authority_ref"]):
+            if not _reserved_example_url(url):
+                errors.append(f"{name}: fixture decisions require reserved example.invalid URLs")
+    for exclusion in registry["standing_exclusions"]:
+        if not _synthetic_identity(exclusion["source_id"]) or not _reserved_example_url(exclusion["authority_ref"]):
+            errors.append(f"{name}: fixture exclusions require synthetic identities and reserved URLs")
+    _check_dates(registry, errors, name + ":")
+    return errors
+
+
 def validate(root=ROOT):
     root = Path(root).resolve()
     errors = []
     loaded = {}
     expected_paths = {root / "examples" / name for name in SCHEMA_MAP}
+    expected_paths.add(root / "examples" / REGISTRY_FIXTURE)
     actual_paths = set((root / "examples").rglob("*.json"))
     for extra in sorted(actual_paths - expected_paths):
         errors.append(f"{extra.relative_to(root)}: unregistered example has no explicit schema and synthetic validation")
@@ -284,6 +322,7 @@ def validate(root=ROOT):
             loaded[name] = instance
         except (OSError, ValueError, RuntimeError) as exc:
             errors.append(f"{name}: {exc}")
+    errors.extend(registry_fixture_errors(root))
     if len(loaded) != len(SCHEMA_MAP):
         return errors
     if errors:
@@ -363,7 +402,7 @@ def main(argv=None):
         for message in errors:
             print("- " + message, file=sys.stderr)
         return 1
-    print("PASS: 3 draft schemas, 5 synthetic examples, byte-integrity and rejection checks; no production eligibility.")
+    print("PASS: 4 draft schemas, 6 synthetic examples, byte-integrity and rejection checks; no production eligibility.")
     return 0
 
 

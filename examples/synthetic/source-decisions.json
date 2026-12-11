@@ -1,0 +1,484 @@
+{
+  "schema_version": "catalog-pipeline-source-use-registry-draft-0.1.0",
+  "synthetic": true,
+  "registry_id": "urn:pya:synthetic:registry:source-use:1",
+  "decisions": [
+    {
+      "id": "urn:pya:synthetic:decision:alpha-identity",
+      "revision": 1,
+      "synthetic": true,
+      "status": "superseded",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-alpha",
+        "material_ids": [
+          "urn:pya:synthetic:material:alpha-catalog-page"
+        ],
+        "terms_ref": "https://example.invalid/synthetic/terms/fictional-alpha",
+        "terms_revision": "synthetic-terms-fictional-alpha-r1",
+        "terms_accessed_at": "2026-09-30T09:00:00Z"
+      },
+      "product_id": "urn:pya:synthetic:product:offline-preview",
+      "field_paths": [
+        "identity.name",
+        "identity.vendor",
+        "identity.release_date"
+      ],
+      "basis": "written_permission",
+      "operations": [
+        {
+          "operation": "retrieve",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional grant, first revision."
+        },
+        {
+          "operation": "store",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "internal_use",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "commercial_display",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional grant, first revision."
+        },
+        {
+          "operation": "cache",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "export",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "redistribute",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        }
+      ],
+      "conditions": [],
+      "notices": [],
+      "exclusions": [],
+      "effective_from": "2026-06-01T00:00:00Z",
+      "expiry": {
+        "kind": "fixed",
+        "expires_at": "2027-10-01T00:00:00Z"
+      },
+      "authority": {
+        "decision_role": "Synthetic source-rights decision role (fictional; no person has accepted it)",
+        "authority_ref": "https://example.invalid/synthetic/rights-not-real",
+        "recorded_by": "urn:pya:synthetic:recorder:fixture-builder"
+      }
+    },
+    {
+      "id": "urn:pya:synthetic:decision:alpha-identity",
+      "revision": 2,
+      "synthetic": true,
+      "status": "active",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-alpha",
+        "material_ids": [
+          "urn:pya:synthetic:material:alpha-catalog-page"
+        ],
+        "terms_ref": "https://example.invalid/synthetic/terms/fictional-alpha",
+        "terms_revision": "synthetic-terms-fictional-alpha-r1",
+        "terms_accessed_at": "2026-09-30T09:00:00Z"
+      },
+      "product_id": "urn:pya:synthetic:product:offline-preview",
+      "field_paths": [
+        "identity.name",
+        "identity.vendor",
+        "identity.release_date"
+      ],
+      "basis": "written_permission",
+      "operations": [
+        {
+          "operation": "retrieve",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional retrieval grant for offline tests."
+        },
+        {
+          "operation": "store",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional storage grant for offline tests."
+        },
+        {
+          "operation": "internal_use",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional internal-use grant for offline tests."
+        },
+        {
+          "operation": "commercial_display",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [
+            "n-credit"
+          ],
+          "reason": "Fictional display grant with a credit notice."
+        },
+        {
+          "operation": "cache",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "export",
+          "decision": "deny",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Fictional terms forbid export."
+        },
+        {
+          "operation": "redistribute",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        }
+      ],
+      "conditions": [],
+      "notices": [
+        {
+          "id": "n-credit",
+          "text": "Synthetic notice: credit the fictional Alpha catalog."
+        }
+      ],
+      "exclusions": [
+        {
+          "id": "x-release-date-display",
+          "field_paths": [
+            "identity.release_date"
+          ],
+          "operations": [
+            "commercial_display"
+          ],
+          "reason": "Fictional terms exclude display of the release date."
+        }
+      ],
+      "effective_from": "2026-10-01T00:00:00Z",
+      "expiry": {
+        "kind": "fixed",
+        "expires_at": "2027-10-01T00:00:00Z"
+      },
+      "authority": {
+        "decision_role": "Synthetic source-rights decision role (fictional; no person has accepted it)",
+        "authority_ref": "https://example.invalid/synthetic/rights-not-real",
+        "recorded_by": "urn:pya:synthetic:recorder:fixture-builder"
+      },
+      "supersedes": {
+        "id": "urn:pya:synthetic:decision:alpha-identity",
+        "revision": 1
+      }
+    },
+    {
+      "id": "urn:pya:synthetic:decision:alpha-spec",
+      "revision": 1,
+      "synthetic": true,
+      "status": "active",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-alpha",
+        "material_ids": [
+          "urn:pya:synthetic:material:alpha-catalog-page"
+        ],
+        "terms_ref": "https://example.invalid/synthetic/terms/fictional-alpha",
+        "terms_revision": "synthetic-terms-fictional-alpha-r1",
+        "terms_accessed_at": "2026-09-30T09:00:00Z"
+      },
+      "product_id": "urn:pya:synthetic:product:offline-preview",
+      "field_paths": [
+        "spec.memory_gib"
+      ],
+      "basis": "written_permission",
+      "operations": [
+        {
+          "operation": "retrieve",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "store",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "internal_use",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "commercial_display",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [
+            "n-credit"
+          ],
+          "reason": "Fictional display grant for one specification field."
+        },
+        {
+          "operation": "cache",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "export",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "redistribute",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        }
+      ],
+      "conditions": [],
+      "notices": [
+        {
+          "id": "n-credit",
+          "text": "Synthetic notice: credit the fictional Alpha catalog."
+        }
+      ],
+      "exclusions": [],
+      "effective_from": "2026-10-01T00:00:00Z",
+      "expiry": {
+        "kind": "none_stated",
+        "reason": "Fictional terms state no end date."
+      },
+      "authority": {
+        "decision_role": "Synthetic source-rights decision role (fictional; no person has accepted it)",
+        "authority_ref": "https://example.invalid/synthetic/rights-not-real",
+        "recorded_by": "urn:pya:synthetic:recorder:fixture-builder"
+      }
+    },
+    {
+      "id": "urn:pya:synthetic:decision:beta-public-page",
+      "revision": 1,
+      "synthetic": true,
+      "status": "active",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-beta",
+        "material_ids": [
+          "urn:pya:synthetic:material:beta-public-page"
+        ],
+        "terms_ref": "https://example.invalid/synthetic/terms/fictional-beta",
+        "terms_revision": "synthetic-terms-fictional-beta-r1",
+        "terms_accessed_at": "2026-09-30T09:00:00Z"
+      },
+      "product_id": "urn:pya:synthetic:product:offline-preview",
+      "field_paths": [
+        "spec.memory_gib"
+      ],
+      "basis": "public_availability",
+      "operations": [
+        {
+          "operation": "retrieve",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "store",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "internal_use",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "commercial_display",
+          "decision": "permit",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "Recorded to show that public availability cannot clear a use."
+        },
+        {
+          "operation": "cache",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "export",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "redistribute",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        }
+      ],
+      "conditions": [],
+      "notices": [],
+      "exclusions": [],
+      "effective_from": "2026-10-01T00:00:00Z",
+      "expiry": {
+        "kind": "fixed",
+        "expires_at": "2027-10-01T00:00:00Z"
+      },
+      "authority": {
+        "decision_role": "Synthetic source-rights decision role (fictional; no person has accepted it)",
+        "authority_ref": "https://example.invalid/synthetic/rights-not-real",
+        "recorded_by": "urn:pya:synthetic:recorder:fixture-builder"
+      }
+    },
+    {
+      "id": "urn:pya:synthetic:decision:gamma-conditional",
+      "revision": 1,
+      "synthetic": true,
+      "status": "active",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-gamma",
+        "material_ids": [
+          "urn:pya:synthetic:material:gamma-datasheet"
+        ],
+        "terms_ref": "https://example.invalid/synthetic/terms/fictional-gamma",
+        "terms_revision": "synthetic-terms-fictional-gamma-r1",
+        "terms_accessed_at": "2026-09-30T09:00:00Z"
+      },
+      "product_id": "urn:pya:synthetic:product:offline-preview",
+      "field_paths": [
+        "spec.memory_gib"
+      ],
+      "basis": "written_terms",
+      "operations": [
+        {
+          "operation": "retrieve",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "store",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "internal_use",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "commercial_display",
+          "decision": "conditional",
+          "condition_ids": [
+            "c-link-back"
+          ],
+          "notice_ids": [],
+          "reason": "Fictional grant needs a link back to the datasheet."
+        },
+        {
+          "operation": "cache",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "export",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        },
+        {
+          "operation": "redistribute",
+          "decision": "unknown",
+          "condition_ids": [],
+          "notice_ids": [],
+          "reason": "No permission established for this operation."
+        }
+      ],
+      "conditions": [
+        {
+          "id": "c-link-back",
+          "text": "Synthetic condition: link to the fictional datasheet."
+        }
+      ],
+      "notices": [],
+      "exclusions": [],
+      "effective_from": "2026-10-01T00:00:00Z",
+      "expiry": {
+        "kind": "fixed",
+        "expires_at": "2027-10-01T00:00:00Z"
+      },
+      "authority": {
+        "decision_role": "Synthetic source-rights decision role (fictional; no person has accepted it)",
+        "authority_ref": "https://example.invalid/synthetic/rights-not-real",
+        "recorded_by": "urn:pya:synthetic:recorder:fixture-builder"
+      }
+    }
+  ],
+  "standing_exclusions": [
+    {
+      "id": "x-fictional-excluded",
+      "source_id": "urn:pya:synthetic:source:fictional-excluded",
+      "operations": [
+        "retrieve",
+        "store",
+        "internal_use",
+        "commercial_display",
+        "cache",
+        "export",
+        "redistribute"
+      ],
+      "reason": "Synthetic standing exclusion used by offline tests.",
+      "authority_ref": "https://example.invalid/synthetic/rights-not-real"
+    }
+  ]
+}
