@@ -72,17 +72,19 @@ The register's own options are A and C. Option B is a pre-hosting rehearsal path
 
 A decision record for D-010 (and later D-015) must name each item below. Repository readiness does not satisfy any of them.
 
-| Prerequisite | Current state |
+| Prerequisite | The decision record must name |
 | --- | --- |
-| Pipeline technical maintainer who accepts the decision | [gap] |
-| Shared-service coordinator for planner-api | [gap] |
-| Operating owner and recovery custodian (people who accept) | Not accepted; baseline gate O1 is open |
-| Budget authority and spend ceiling | Not set; baseline gate O2 is open. The baseline's USD 100–200/month figure is a planning estimate for the canonical service only, not a quote |
-| Provider account, region and approved data categories | Not established; baseline gate O2 |
-| Secret provisioning and rotation for source and publication identities | Not established; baseline gate O3 |
-| Rollback and restore procedure for pipeline staging | Not tested; see CP-14.04 |
-| Environment separation (development, staging, production) | Not established; see CP-14.02 |
-| Measured workload values from T1 | Blocked on D-009 |
+| Pipeline technical maintainer who accepts the decision | The person or role. [gap] |
+| Shared-service coordinator for planner-api | The person or role. [gap] |
+| Operating owner and recovery custodian (people who accept) | The named people and their written acceptance. See baseline gate O1 |
+| Budget authority and spend ceiling | The budget authority, the approved ceiling and the period. The baseline's USD 100–200/month figure is a planning estimate for the canonical service only, not a quote. See baseline gate O2 |
+| Provider account, region and approved data categories | The account owner, the region and the approved data categories. See baseline gate O2 |
+| Secret provisioning and rotation for source and publication identities | The secret facility, the rotation process and the revocation process. See baseline gate O3 |
+| Rollback and restore procedure for pipeline staging | The procedure and the evidence of a restore test. See CP-14.04 |
+| Environment separation | How development, test, staging and production are isolated, as `docs/OPERATIONS.md` requires. See CP-14.02 |
+| Measured workload values from T1 | The measured values. They need D-009 first |
+
+Current status of D-010, D-015 and the baseline gates is only what [`planning/decision-register.json`](../planning/decision-register.json) records. This table states no status.
 
 Any item that costs money needs explicit approval from the budget authority before anything is ordered.
 
