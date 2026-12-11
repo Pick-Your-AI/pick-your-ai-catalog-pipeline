@@ -112,6 +112,22 @@ class LoadTests(unittest.TestCase):
             load_price_facts([fact("a", evidence={"claim_id": "urn:pya:synthetic:claim:a",
                                                   "evidence_class": "Verified"})])
 
+    def test_positive_decimals_below_one_may_keep_trailing_zeros(self):
+        for value in ("0.50", "0.10", "0.000000000000000010", "1.50"):
+            with self.subTest(value=value):
+                self.assertEqual(len(load_price_facts([fact("a", unit_quantity=value)])), 1)
+        for value in ("0", "0.0", "0.00", "0.000000000000000000", "0.50\n"):
+            with self.subTest(value=value), self.assertRaises(PriceFactError):
+                load_price_facts([fact("a", unit_quantity=value)])
+
+    def test_loaded_facts_are_independent_of_the_input(self):
+        source = fact("a")
+        loaded = load_price_facts([source])
+        source["unit_price"] = "999"
+        source["conditions"]["unparsed"] = True
+        self.assertEqual(loaded[0]["unit_price"], "2.00")
+        self.assertEqual(loaded[0]["conditions"], {})
+
     def test_duplicate_identity_is_rejected(self):
         with self.assertRaises(PriceFactError) as caught:
             load_price_facts([fact("a"), fact("a")])
@@ -386,6 +402,18 @@ class QuoteTests(unittest.TestCase):
         result = quote(facts, self.quote_request(
             required_meters=["input_tokens"], usage={"input_tokens": "999999999999999999"}))
         self.assertEqual(result["total"], "0.999999999999999999")
+
+    def test_inexact_subtotal_fails_closed_with_fixed_text(self):
+        facts = load_price_facts([
+            fact("in", unit_price="100000000000000000", unit_quantity="1"),
+            fact("out", meter={"meter_id": "output_tokens", "billable_class": "output_tokens",
+                               "builder_v1_meter": "output_tokens_1m"},
+                 unit_price="0.000000000000000001", unit_quantity=str(2 ** 59))])
+        with self.assertRaises(PriceFactError) as caught:
+            quote(facts, self.quote_request(
+                required_meters=["input_tokens", "output_tokens"],
+                usage={"input_tokens": "100000000000000000", "output_tokens": "1"}))
+        self.assertEqual(str(caught.exception), "quote subtotal is not exact")
 
     def test_usage_for_unrequired_meter_is_rejected(self):
         with self.assertRaises(PriceFactError):

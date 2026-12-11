@@ -11,8 +11,10 @@ rounding policy is accepted (research #39).
 """
 from __future__ import annotations
 
+import copy
 from datetime import datetime
-from decimal import Context, Decimal, Inexact, InvalidOperation, ROUND_CEILING, localcontext
+from decimal import Context, Decimal, DecimalException, Inexact, InvalidOperation, ROUND_CEILING, localcontext
+from functools import lru_cache
 import json
 from pathlib import Path
 import re
@@ -68,6 +70,7 @@ def _instant(value: Any) -> datetime:
         raise PriceFactError("invalid calendar instant") from None
 
 
+@lru_cache(maxsize=1)
 def _validator() -> Draft202012Validator:
     schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
@@ -102,7 +105,7 @@ def load_price_facts(facts: Iterable[Mapping[str, Any]]) -> list[dict]:
         if length is not None and length["max_tokens"] is not None and \
                 length["max_tokens"] <= length["min_tokens"]:
             raise PriceFactError("prompt length band is empty")
-        loaded[fact_id] = fact
+        loaded[fact_id] = copy.deepcopy(fact)  # later caller edits cannot reach it
     for fact in loaded.values():
         base_id = fact.get("base_price_fact_ref")
         if base_id is None:
@@ -277,6 +280,10 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
     meter has a known rate, a known quantity, an exact amount and evidenced
     billing rules. Otherwise only the sum of the known lines is reported,
     labelled partial, and the unknown meters are listed.
+
+    ``request["price_types"]`` is passed to ``select_rate`` for every meter;
+    when it is absent only list rates are used. If the sum of exact line
+    amounts is not exact, the quote fails closed with ``PriceFactError``.
     """
     _check_request(request)
     required = request.get("required_meters")
@@ -319,8 +326,11 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
                     price_type=rate["price_type"], evidence=rate["evidence"],
                     source_use_decision_ref=rate["source_use_decision_ref"],
                     qualifications=notes)
-        with localcontext(_exact_context()):
-            known_sum = amount if known_sum is None else known_sum + amount
+        try:
+            with localcontext(_exact_context()):
+                known_sum = amount if known_sum is None else known_sum + amount
+        except DecimalException:
+            raise PriceFactError("quote subtotal is not exact") from None
         lines.append(line)
     unknown = [ln["meter_id"] for ln in lines if ln["state"] != "known"]
     qualified = [ln["meter_id"] for ln in lines if ln["state"] == "known" and ln["qualifications"]]

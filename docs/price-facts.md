@@ -43,6 +43,8 @@ Validity dates and the time window are checked first, so an expired fact does no
 - A meter with no rate or no quantity is `unknown`, with `amount: null`. **A missing price is never zero.**
 - `complete_cost_claim` is `true` only when every required meter has a known rate, a known quantity, an exact amount and evidenced rounding and minimum, and no allowance is waiting to be applied. Allowances apply once per scope across components, so one line does not apply them.
 - When the claim is not complete, `total` is `null`. `known_subtotal` gives the sum of the known lines with `partial: true`. `unknown_meters` and `qualified_meters` list what is missing.
+- If the sum of the exact line amounts is itself not exact, `quote` fails closed with a fixed-text `PriceFactError`. It does not return a rounded or partial total.
+- `quote` passes `price_types` from the request to the rate selection for each meter. Without it, only list rates are used.
 - Every quote is `synthetic: true`, `publication_eligible: false`, `rights_cleared: false`. No currency conversion is done.
 
 ## Offline verification
