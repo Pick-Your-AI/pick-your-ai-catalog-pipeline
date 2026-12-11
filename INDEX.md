@@ -13,6 +13,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
+| [Review workflow](docs/review-workflow.md), [review decision schema](schemas/review-decision.schema.json) | Draft synthetic review states, scoped decisions and stale-approval rules; not a real review gate. |
 | [Architecture](docs/ARCHITECTURE.md), [research handoffs](docs/RESEARCH_HANDOFFS.md) | Authority boundaries, claims, rights and consumer acceptance. |
 | [Backlog](planning/project-backlog.json), [decisions](planning/decision-register.json), [coverage](planning/coverage-matrix.json), [release baseline](planning/release-manifest.json) | Stable local scope and decisions. Live issue state and ownership require GitHub readback. |
 | [Examples](examples/), [tests](tests/), [tools](scripts/), [offline modules](src/) | Synthetic fixtures and implementation checks, not accepted source-use or production receipts. |
