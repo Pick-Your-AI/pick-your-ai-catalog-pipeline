@@ -40,9 +40,16 @@ Do not copy a number from a vendor page or from a test fixture.
 - `correlation` links run, source, candidate, decision and release IDs. Each
   must be a reserved synthetic identity in this bootstrap.
 - `check_label_sets` rejects metric labels outside the known lists and rejects a
-  set that grows past a caller-supplied cardinality limit.
+  list of label sets with more distinct sets than a caller-supplied cardinality
+  limit. It checks one call only. It keeps no state, so it does not detect growth
+  across calls.
 - `budget_action` returns `ok`, `degrade` or `pause`. A missing, zero or invalid
   ceiling returns `pause`. Reaching the ceiling pauses.
+- Every count (alert value, budget value, cardinality limit) has at most 64
+  decimal digits (`MAX_COUNT_DIGITS`, the same value as `MAX_INTEGER_DIGITS` in
+  `src/security/input_controls.py`). A larger count is rejected. This is a
+  structural limit that keeps every alert serializable. It is not a service
+  target, a cost ceiling or a cardinality number.
 
 It does not read a clock, call a service, store data or send anything.
 

@@ -85,5 +85,34 @@ class BudgetTests(unittest.TestCase):
             budget_action(1, 10, 11)
 
 
+class CountBoundTests(unittest.TestCase):
+    """Counts have a structural digit bound so every alert can be serialized."""
+
+    def test_largest_bounded_count_is_accepted_and_serializes(self):
+        import json
+        from src.telemetry import MAX_COUNT_DIGITS
+        top = 10 ** MAX_COUNT_DIGITS - 1
+        alert = build_alert("cost_units", "info", top, {"run_id": RUN})
+        json.dumps(alert)
+        self.assertEqual(budget_action(top, top), "pause")
+
+    def test_oversized_counts_are_rejected_with_fixed_text(self):
+        from src.telemetry import MAX_COUNT_DIGITS
+        for big in (10 ** MAX_COUNT_DIGITS, 10 ** 5000):
+            with self.assertRaises(TelemetryError) as ctx:
+                build_alert("cost_units", "info", big, {"run_id": RUN})
+            self.assertNotIn("1000", str(ctx.exception))
+            with self.assertRaises(TelemetryError):
+                budget_action(big, 5)
+            with self.assertRaises(TelemetryError):
+                check_label_sets([], big)
+            self.assertEqual(budget_action(1, big), "pause")
+
+    def test_non_iterable_label_sets_raise_telemetry_error(self):
+        for bad in (None, 5, LabelSet("source_success", SRC, "ok")):
+            with self.assertRaises(TelemetryError):
+                check_label_sets(bad, 5)
+
+
 if __name__ == "__main__":
     unittest.main()
