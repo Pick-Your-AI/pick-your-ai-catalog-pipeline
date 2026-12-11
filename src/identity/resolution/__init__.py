@@ -113,24 +113,32 @@ class Resolution:
             while x in red:
                 x = red[x]
             return x
+        def unlink(alias: str, surv: str) -> None:
+            # Never strand another alias on an ID that stops being merged.
+            if red.get(alias) != surv:
+                raise ResolutionError("split target is not merged into that survivor")
+            if alias in red.values():
+                raise ResolutionError("another alias still resolves through that alias")
+            del red[alias]
+
+        def link(alias: str, surv: str) -> None:
+            if alias in red or root(surv) == alias:
+                raise ResolutionError("merge would orphan or loop")
+            red[alias] = surv
+
         act = d["action"]
         if act == "undo":
             t = done[d["undoes"]]
             # undo of a merge removes its redirect; undo of a split restores it
             if t["action"] == "merge":
-                red.pop(t["alias_id"], None)
+                unlink(t["alias_id"], t["survivor_id"])
             else:
-                red[t["alias_id"]] = t["survivor_id"]
+                link(t["alias_id"], t["survivor_id"])
             return
-        alias, surv = d["alias_id"], d["survivor_id"]
         if act == "merge":
-            if alias in red or root(surv) == alias:
-                raise ResolutionError("merge would orphan or loop")
-            red[alias] = surv
+            link(d["alias_id"], d["survivor_id"])
         else:  # split
-            if red.get(alias) != surv:
-                raise ResolutionError("split target is not merged into that survivor")
-            del red[alias]
+            unlink(d["alias_id"], d["survivor_id"])
 
     def record(self, decision: Any) -> dict[str, Any]:
         """Validate fully, then append. A failed decision changes nothing."""
@@ -157,6 +165,8 @@ class Resolution:
         """Survivor of an ID. `upto` replays an earlier chain position (a pin)."""
         if entity_id not in self._ids:
             raise ResolutionError("unknown entity")
+        if upto is not None and not (type(upto) is int and 0 <= upto <= len(self._chain)):
+            raise ResolutionError("replay position out of range")
         red = self._redirects(upto)
         while entity_id in red:
             entity_id = red[entity_id]

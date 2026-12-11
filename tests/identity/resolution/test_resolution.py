@@ -104,6 +104,53 @@ class ChainTests(unittest.TestCase):
             with self.assertRaises(ResolutionError):
                 self.r.record(d)
 
+    def test_split_with_chained_alias_rejected(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.r.record(dec(2, "merge", alias=C, surv=B))  # C -> B -> A
+        with self.assertRaises(ResolutionError):
+            self.r.record(dec(3, "split", alias=B, surv=A))  # would strand C on B
+        self.assertEqual(len(self.r), 2)
+        self.assertEqual(self.r.resolve(C), A)
+        self.r.record(dec(4, "split", alias=C, surv=B))  # split the outer link first
+        self.r.record(dec(5, "split", alias=B, surv=A))
+        self.assertEqual((self.r.resolve(B), self.r.resolve(C)), (B, C))
+
+    def test_undo_merge_with_chained_alias_rejected(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.r.record(dec(2, "merge", alias=C, surv=B))
+        with self.assertRaises(ResolutionError):
+            self.r.record(dec(3, "undo", undoes=1))  # would strand C on B
+        self.assertEqual(len(self.r), 2)
+        self.assertEqual(self.r.resolve(C), A)
+        self.r.record(dec(4, "undo", undoes=2))
+        self.r.record(dec(5, "undo", undoes=1))
+        self.assertEqual((self.r.resolve(B), self.r.resolve(C)), (B, C))
+
+    def test_undo_split_cannot_loop_or_overwrite(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.r.record(dec(2, "split", alias=B, surv=A))
+        self.r.record(dec(3, "merge", alias=A, surv=B))
+        with self.assertRaises(ResolutionError):
+            self.r.record(dec(4, "undo", undoes=2))  # B -> A -> B loop
+        r = Resolution([A, B, C])
+        r.record(dec(1, "merge", alias=B, surv=A))
+        r.record(dec(2, "split", alias=B, surv=A))
+        r.record(dec(3, "merge", alias=B, surv=C))
+        with self.assertRaises(ResolutionError):
+            r.record(dec(4, "undo", undoes=2))  # would overwrite B -> C
+        self.assertEqual((len(r), r.resolve(B)), (3, C))
+
+    def test_pin_out_of_range_rejected(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.assertEqual(self.r.resolve(B, upto=0), B)
+        self.assertEqual(self.r.resolve(B, upto=1), A)
+        for bad in (2, 5, -1, True, 1.0, "1"):
+            with self.assertRaises(ResolutionError) as cm:
+                self.r.resolve(B, upto=bad)
+            self.assertEqual(str(cm.exception), "replay position out of range")
+            with self.assertRaises(ResolutionError):
+                self.r.claims_for(A, self.claims, upto=bad)
+
     def test_unknown_entity_and_bad_construction(self):
         with self.assertRaises(ResolutionError):
             self.r.resolve(P + "x:unknown")

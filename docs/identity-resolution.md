@@ -20,7 +20,11 @@ never matches its original. A route, region or version difference is noted as a 
 A merge points an alias ID at a survivor. A split removes that pointer. An undo
 reverses one earlier decision. Nothing is deleted or edited: old IDs stay valid
 and resolve to the survivor. `resolve(id, upto=n)` replays chain position `n`,
-so a saved build pin gives the same answer as before. Claims are not rewritten;
+so a saved build pin gives the same answer as before.
+A pin must be a real chain position (`0` to the chain length); any other value
+is rejected. A split, or an undo of a merge, is rejected while another alias
+still resolves through that alias; undo the outer link first. An undo of a split
+gets the same loop and already-merged checks as a merge. Claims are not rewritten;
 `claims_for` finds claims by resolving their owner. A decision that fails
 validation changes nothing, so no claim is orphaned.
 
