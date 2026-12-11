@@ -2,7 +2,11 @@
 import copy
 import hashlib
 import json
+from pathlib import Path
+import tempfile
 import unittest
+
+from jsonschema.exceptions import SchemaError
 
 from src.contracts import migration as mig
 
@@ -75,6 +79,27 @@ class DispatchTest(unittest.TestCase):
         m = manifest()
         m["extra"] = 1
         self.assertEqual(mig.manifest_errors(m), ["manifest_schema_invalid"])
+
+    def test_rename_onto_a_step_field_rejected(self):
+        m = manifest()
+        m["migrations"][0].update(reversible=False, steps=[
+            {"op": "drop", "field": "note"}, {"op": "rename", "field": "name", "to": "note"}])
+        self.assertIn("rename_target_is_step_field", mig.manifest_errors(m))
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.migrate(m, mig.initial_state(manifest(), "2.1.0", RECORD), "3.0.0")
+        self.assertEqual(str(ctx.exception), "manifest_invalid")
+
+    def test_malformed_schema_is_refused(self):
+        original = mig.SCHEMA_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.schema.json"
+            bad.write_text('{"type": "object", "title": 5}', encoding="utf-8")
+            mig.SCHEMA_PATH = bad
+            try:
+                with self.assertRaises(SchemaError):
+                    mig.manifest_errors(manifest())
+            finally:
+                mig.SCHEMA_PATH = original
 
     def test_non_synthetic_manifest_rejected(self):
         m = manifest()

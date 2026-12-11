@@ -61,6 +61,7 @@ def parse_exact(raw):
 def manifest_errors(manifest):
     """Fixed-text errors for a manifest; an empty list means usable."""
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
     if not Draft202012Validator(schema).is_valid(manifest):
         return ["manifest_schema_invalid"]
     errors = []
@@ -76,9 +77,12 @@ def manifest_errors(manifest):
             errors.append("migration_unknown_version")
         elif versions[m["to_version"]]["frozen"]:
             errors.append("migration_targets_frozen_version")
+        step_fields = {s["field"] for s in m["steps"]}
         for step in m["steps"]:
             if (step["op"] == "rename") != ("to" in step):
                 errors.append("step_shape_invalid")
+            elif step["op"] == "rename" and step["to"] in step_fields:
+                errors.append("rename_target_is_step_field")
         acc = m["consumer_acceptance"]
         if (acc["status"] == "accepted") != (acc["ref"] is not None):
             errors.append("acceptance_ref_mismatch")
