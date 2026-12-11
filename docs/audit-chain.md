@@ -61,8 +61,10 @@ depth 16 (root depth zero), 2,048 parsed nodes including object keys, and 1,048,
 total retained event/object-content and object-ID UTF-8 bytes. Identifiers have a
 256-byte limit and reject control characters. Mutable Python dictionaries,
 recursive object graphs and bytearrays cannot be submitted as JSON event bytes.
-Append verifies the full prior snapshot, so it has linear cost per append and
-is deliberately unsuitable as an unbounded storage engine. Limits reject input;
+Append fully verifies a prior snapshot unless it is the unchanged snapshot that
+append itself returned; then it checks only the new event. Building the new tuple
+still copies the prior entries, and the chain is deliberately unsuitable as an
+unbounded storage engine. Limits reject input;
 they are not process-isolation, concurrency or resource-exhaustion guarantees.
 
 Issue #31 remains open. Its missing work includes the accepted audit-event schema
