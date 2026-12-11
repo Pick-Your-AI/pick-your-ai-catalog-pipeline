@@ -16,6 +16,7 @@ AUTHOR = Actor(U + "actor:author", "human")
 R1 = Actor(U + "actor:reviewer-one", "human")
 R2 = Actor(U + "actor:reviewer-two", "human")
 R3 = Actor(U + "actor:reviewer-three", "human")
+R4 = Actor(U + "actor:reviewer-four", "human")
 BOT = Actor(U + "actor:enrichment-bot", "automation")
 PACKET = "1" * 64
 OTHER_PACKET = "2" * 64
@@ -142,6 +143,32 @@ class ActorTests(unittest.TestCase):
                 add(case, 3, reviewer=R3, fields=fields, resolves=refs)
         case = add(case, 3, reviewer=R3, fields=("spec.name",), resolves=(1, 2))
         self.assertEqual(packet_view(case)["conflicts"]["evidence"], [])
+
+    def test_shared_reject_needs_an_independent_resolver_naming_every_pair(self):
+        # A1 approve, R2 reject, A3 approve on one field: two pairs share the reject.
+        name = ("spec.name",)
+        case, _ = new_case()
+        case = add(case, 1, reviewer=R1, fields=name)
+        case = add(case, 2, reviewer=R2, outcome="reject", fields=name)
+        case = add(case, 3, reviewer=R3, fields=name)
+        self.assertEqual(packet_view(case)["conflicts"]["evidence"],
+                         [[U + "decision:1", U + "decision:2"],
+                          [U + "decision:3", U + "decision:2"]])
+        # Naming only one pair touches the other pair through the shared reject.
+        for refs in ((1, 2), (2, 3), (2,)):
+            with self.subTest(refs=refs), self.assertRaises(ReviewError):
+                add(case, 4, reviewer=R4, fields=name, resolves=refs)
+        # A party to any pair cannot resolve, also when it names every pair.
+        for reviewer in (R1, R2, R3):
+            with self.subTest(reviewer=reviewer.actor_id), self.assertRaises(ReviewError):
+                add(case, 4, reviewer=reviewer, fields=name, resolves=(1, 2, 3))
+        self.assertEqual(state(case), "needs_resolution")
+        # An independent resolver that names every pair resolves the case.
+        resolved = add(case, 4, reviewer=R4, outcome="reject", fields=name, resolves=(1, 2, 3))
+        self.assertEqual(packet_view(resolved)["conflicts"]["evidence"], [])
+        self.assertEqual(packet_view(resolved)["current_decision_ids"], [U + "decision:4"])
+        self.assertEqual(state(resolved), "rejected")
+
 
 class BindingTests(unittest.TestCase):
     def test_decision_binds_revision_packet_and_field_digest(self):
