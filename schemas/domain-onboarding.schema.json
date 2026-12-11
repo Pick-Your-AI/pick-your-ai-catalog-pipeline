@@ -18,12 +18,12 @@
       "required": ["status", "url", "treated_as_authority"],
       "properties": {
         "status": {"enum": ["established_and_accepted", "proposed_not_established", "unknown"]},
-        "url": {"type": ["string", "null"], "maxLength": 512, "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/-]*$"},
+        "url": {"type": ["string", "null"], "maxLength": 512, "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/-]*$(?![\\s\\S])"},
         "treated_as_authority": {"type": "boolean"}
       },
       "allOf": [
         {"if": {"properties": {"status": {"const": "established_and_accepted"}}},
-         "then": {"properties": {"url": {"type": "string"}}}, "else": {"properties": {"treated_as_authority": {"const": false}}}}
+         "then": {"properties": {"url": {"type": "string"}}}, "else": {"properties": {"url": {"type": "null"}, "treated_as_authority": {"const": false}}}}
       ]
     },
     "schema_mapping": {
@@ -32,7 +32,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["field", "scope", "handoff_ref", "full_text_copy"],
         "properties": {
-          "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$"},
+          "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$(?![\\s\\S])"},
           "scope": {"type": "string", "minLength": 1, "maxLength": 200},
           "handoff_ref": {"type": ["string", "null"], "maxLength": 512},
           "full_text_copy": {"const": false}
@@ -87,7 +87,7 @@
     "coverage_claim": {"const": "no_exhaustiveness_claim"}
   },
   "$defs": {
-    "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
     "use": {"enum": ["unknown", "denied", "allowed_by_accepted_decision"]},
     "measure": {
       "type": "object", "additionalProperties": false,

@@ -15,7 +15,7 @@ accepted, so the issue stays open.
 
 | Packet part | Rule |
 | --- | --- |
-| Research repository | Status is `established_and_accepted`, `proposed_not_established` or `unknown`. Only an established and accepted repository may be treated as authority, and it needs a URL. A proposal is never an authority. |
+| Research repository | Status is `established_and_accepted`, `proposed_not_established` or `unknown`. Only an established and accepted repository may be treated as authority, and it needs a URL. A proposal is never an authority. Only an established and accepted repository has a URL; for any other status the URL is `null`. |
 | Schema mapping | One or more entries: a field, its scope and a handoff reference. `full_text_copy` must be false. Add only fields an accepted handoff needs. |
 | Rights assessment | Retrieval, research, display and redistribution are separate. Each is `unknown`, `denied` or `allowed_by_accepted_decision`. An allowed use needs a decision reference. |
 | Feasibility, exclusions, volume, review cost | Volume and cost are an integer or an explicit unknown with a reason. Null is not zero. |

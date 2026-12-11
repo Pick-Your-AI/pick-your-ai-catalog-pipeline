@@ -56,6 +56,26 @@ class DomainOnboardingTest(unittest.TestCase):
         doc["research_repository"]["url"] = "https://example.invalid/org/repo"
         self.assertEqual(errors(doc), [])
 
+    def test_url_only_for_an_established_repository(self):
+        url = "https://example.invalid/org/repo"
+        for status in ("proposed_not_established", "unknown"):
+            doc = mutate(["research_repository", "status"], status)
+            doc["research_repository"]["url"] = url
+            self.assertNotEqual(errors(doc), [], status)
+
+    def test_ids_url_and_field_refuse_a_line_break(self):
+        url = "https://example.invalid/org/repo"
+        established = mutate(["research_repository", "status"], "established_and_accepted")
+        established["research_repository"]["url"] = url
+        self.assertEqual(errors(established), [])
+        for end in ("\n", "\r\n", "\r"):
+            bad_url = deepcopy(established)
+            bad_url["research_repository"]["url"] = url + end
+            for doc in (mutate(["packet_id"], PACKET["packet_id"] + end),
+                        mutate(["schema_mapping", 0, "field"], "dataset.split_names" + end),
+                        bad_url):
+                self.assertNotEqual(errors(doc), [], repr(end))
+
     def test_unknown_measures_need_a_reason_and_are_not_zero(self):
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": None, "unknown_reason": None})), [])
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": 5, "unknown_reason": "x"})), [])
