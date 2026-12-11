@@ -2,16 +2,29 @@
 
 The gate wraps an injected ``fetch`` function. It calls ``fetch`` only after:
 1. the request has a clean shape and an https URL with no credentials or query,
-2. the URL is inside the exact scope of a retention rule for that source,
+2. the URL is inside the exact scope of a retention rule for that source
+   (a path with a ``.`` or ``..`` segment, also in percent-encoded form, is
+   out of scope; the checked URL is the one passed to ``fetch``),
 3. the injected ``decide`` callable allows the ``retrieve`` operation,
 4. the rule's request limit has room.
 Any other case is a denial and makes zero outbound calls. A ``decide`` error
 is a denial.
 
+If ``fetch`` raises, the result is a denial with the fixed code
+``fetch_failed``. If the sink raises, the result is a denial with the fixed
+code ``store_failed``, no evidence is returned and the gate tries to delete
+the key. The exception text is never logged or returned. A failed attempt
+still counts as an outbound call and uses its request-limit slot, because it
+may have reached the source.
+
 Stored evidence is accepted only if ``decide`` also allows ``store`` and the
 rule gives a storage class, an access role and an expiry. Raw bytes go to an
 injected sink, never to Git or to a log. The log keeps fixed codes, ids and a
 scrubbed URL. It never keeps bodies, headers, credentials or query strings.
+
+The rule's ``cache_allowed`` and ``attribution`` values are recorded with the
+evidence and passed to the sink. The gate does not enforce them. A sink or a
+later reader must not treat them as a grant. Enforcement belongs to CP-03.03.
 
 ``decide(request) -> object with .allowed`` fits the CP-03.01 evaluator through
 ``functools.partial(evaluate, registry)``. This module does not import it.
@@ -23,7 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 DENIED, SENT = "denied", "sent"
 
@@ -63,6 +76,18 @@ def scrub_url(url):
     """Return scheme, host and path only. Never keep userinfo, query or fragment."""
     parts = urlsplit(url)
     return f"{parts.scheme}://{parts.hostname}{parts.path}"
+
+
+def _has_dot_segment(path):
+    """True if any path segment is ``.`` or ``..`` after repeated percent-decoding."""
+    for _ in range(8):
+        if any(seg in (".", "..") for seg in path.split("/")):
+            return True
+        decoded = unquote(path)
+        if decoded == path:
+            return False
+        path = decoded
+    return True  # still changing after many rounds: fail closed
 
 
 class Gate:
@@ -119,6 +144,8 @@ class Gate:
         if request["production"] and rule.synthetic:
             return self._deny(request, "synthetic_rule_in_production")
         clean = scrub_url(request["url"])
+        if _has_dot_segment(urlsplit(clean).path):
+            return self._deny(request, "url_out_of_scope")
         if not any(clean == p or clean.startswith(p if p.endswith("/") else p + "/")
                    for p in rule.url_prefixes):
             return self._deny(request, "url_out_of_scope")
@@ -142,7 +169,10 @@ class Gate:
 
         self.outbound_calls += 1
         self._record("sent", request)
-        body = self._fetch(clean)
+        try:
+            body = self._fetch(clean)
+        except Exception:
+            return self._deny(request, "fetch_failed")
         if type(body) is not bytes:
             return self._deny(request, "response_not_bytes")
         evidence = None
@@ -157,7 +187,14 @@ class Gate:
                 "attribution": rule.attribution, "cache_allowed": rule.cache_allowed,
                 "synthetic": rule.synthetic,
             }
-            self._sink.put(evidence["key"], body, {k: v for k, v in evidence.items()})
+            try:
+                self._sink.put(evidence["key"], body, {k: v for k, v in evidence.items()})
+            except Exception:
+                try:
+                    self._sink.delete(evidence["key"])
+                except Exception:
+                    pass
+                return self._deny(request, "store_failed")
         return Outcome(SENT, (), evidence)
 
     def enqueue(self, request):

@@ -171,5 +171,47 @@ class GateTest(unittest.TestCase):
         self.assertEqual(h.sink.data, {})
 
 
+    def test_dot_segments_in_path_are_out_of_scope(self):
+        for tail in ("/../outside", "/a/../../outside", "/./page", "/%2e%2e/outside",
+                     "/%2E%2E/outside", "/.%2e/outside", "/%252e%252e/outside",
+                     "/a%2f..%2f..%2foutside", "/.."):
+            h = Harness()
+            self.assertEqual(h.gate.request(req(url=BASE + tail)).reasons,
+                             ("url_out_of_scope",), tail)
+            self.assertEqual((h.fetched, h.gate.outbound_calls), ([], 0), tail)
+        h = Harness()
+        self.assertEqual(h.gate.request(req(url=BASE + "/a..b/.c")).status, "sent")
+
+    def test_fetch_error_fails_closed_with_fixed_code(self):
+        def boom(_):
+            raise OSError("secret network detail")
+        h = Harness()
+        h.gate._fetch = boom
+        out = h.gate.request(req())
+        self.assertEqual((out.status, out.reasons, out.evidence),
+                         ("denied", ("fetch_failed",), None))
+        self.assertEqual((h.gate.outbound_calls, h.sink.data), (1, {}))
+        self.assertNotIn("secret", str(h.gate.log))
+        self.assertEqual(h.gate.log[-1]["code"], "denied:fetch_failed")
+        # The attempt may have reached the source, so it still counts against the limit.
+        h.gate._fetch = h.fetch
+        self.assertEqual(h.gate.request(req(store=False)).status, "sent")
+        self.assertEqual(h.gate.request(req(store=False)).reasons, ("request_limit_reached",))
+
+    def test_sink_error_fails_closed_and_returns_no_evidence(self):
+        class BadSink(Sink):
+            def put(self, key, body, meta):
+                self.data[key] = (body, meta)
+                raise OSError("secret storage detail")
+        h = Harness()
+        h.gate._sink = h.sink = BadSink()
+        out = h.gate.request(req())
+        self.assertEqual((out.status, out.reasons, out.evidence),
+                         ("denied", ("store_failed",), None))
+        self.assertEqual(h.sink.data, {})
+        self.assertNotIn("secret", str(h.gate.log))
+        self.assertEqual(h.gate.log[-1]["code"], "denied:store_failed")
+
+
 if __name__ == "__main__":
     unittest.main()
