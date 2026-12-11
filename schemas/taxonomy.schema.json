@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/synthetic/schemas/taxonomy.schema.json",
+  "title": "Taxonomy facets and assignments (synthetic draft, CP-02.04)",
+  "description": "Browsable facets in five separate dimensions. Term ids are stable and never depend on a label. A draft proposal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "taxonomy_id", "entities", "terms", "assignments"],
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-taxonomy-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "taxonomy_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "duplicate_of"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+          "duplicate_of": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "dimension", "regulated_use", "labels"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^urn:pya:synthetic:term:[a-z0-9][a-z0-9._-]*$"},
+          "dimension": {"enum": ["task", "modality", "sector", "language", "geography"]},
+          "regulated_use": {"type": "boolean"},
+          "labels": {
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"},
+            "additionalProperties": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["entity_id", "term_id", "basis", "evidence_refs"],
+        "properties": {
+          "entity_id": {"type": "string"},
+          "term_id": {"type": "string"},
+          "basis": {"enum": ["explicit_evidence", "generic_tag"]},
+          "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/synthetic/schemas/relationship.schema.json",
+  "title": "Typed graph relationship (synthetic draft, CP-02.04)",
+  "description": "One directed edge between two catalog entities. A draft proposal. It adds no field to the frozen builder v1 contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "id", "relation", "source_id", "target_id", "direction", "support", "evidence_refs", "review_ref", "version_constraint", "region_constraint"],
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-relationship-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "relation": {"enum": ["authored_by", "offered_by", "evaluated_on", "runs_on", "superseded_by", "derived_from", "compatible_with", "suitable_for"]},
+    "source_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "target_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "direction": {"enum": ["source_to_target", "target_to_source", "both", "unknown"]},
+    "support": {"enum": ["claimed", "observed", "reviewed", "unknown"]},
+    "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "review_ref": {"type": ["string", "null"]},
+    "version_constraint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "source_versions", "target_versions"],
+      "properties": {
+        "status": {"enum": ["unknown", "any_version", "listed"]},
+        "source_versions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "target_versions": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "region_constraint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "regions"],
+      "properties": {
+        "status": {"enum": ["unknown", "all_regions", "listed"]},
+        "regions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$"}}
+      }
+    }
+  }
+}
