@@ -303,6 +303,7 @@ class ExampleBoundaryTests(unittest.TestCase):
                     root = Path(tmp)
                     shutil.copytree(ROOT / "examples", root / "examples")
                     shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+                    shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
                     record_path = root / "examples/synthetic-model.json"
                     record = json.loads(record_path.read_text())
                     record["claims"][0]["sources"][0]["url"] = source_url
@@ -332,6 +333,7 @@ class ExampleBoundaryTests(unittest.TestCase):
                     root = Path(tmp)
                     shutil.copytree(ROOT / "examples", root / "examples")
                     shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+                    shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
                     record_path = root / "examples/synthetic-model.json"
                     record = json.loads(record_path.read_text())
                     record["claims"][0]["sources"][0]["url"] = "https://example.invalid" + path
@@ -599,6 +601,7 @@ class ExampleBoundaryTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / "examples", root / "examples")
             shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+            shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
             path = root / "examples/synthetic-model.json"
             path.write_text(path.read_text() + " ")
             self.assertTrue(any("checksum mismatch" in e for e in MODULE.validate(root)))
@@ -621,6 +624,7 @@ class ExampleBoundaryTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / "examples", root / "examples")
             shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+            shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
             substituted = deepcopy(self.record)
             substituted.update(revision=99, synthetic=False, claims=[])
             path = root / "examples/substituted-model.json"
