@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/rights-change-event.schema.json",
+  "title": "Rights change event draft",
+  "description": "Synthetic draft only. Records a change to a source-use decision. It grants no permission and is not a review receipt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "event_id", "decision_id", "change_kind", "effective_at", "recorded_at", "evidence_refs", "operations"],
+  "properties": {
+    "schema_version": {"const": "rights-change-event-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "event_id": {"type": "string", "pattern": "^urn:pya:synthetic:rights-event:[a-z0-9][a-z0-9:._-]*$", "maxLength": 256},
+    "decision_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$", "maxLength": 256},
+    "change_kind": {"enum": ["expiry", "withdrawal", "dispute", "corrected_interpretation"]},
+    "effective_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "recorded_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "evidence_refs": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$", "maxLength": 256}},
+    "operations": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"enum": ["retrieve", "retain", "display", "redistribute", "commercial_use", "derive"]}
+    }
+  }
+}
