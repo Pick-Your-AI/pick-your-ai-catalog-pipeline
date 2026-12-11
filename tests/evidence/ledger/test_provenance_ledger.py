@@ -176,6 +176,50 @@ class RejectionTests(unittest.TestCase):
                                    "integer", value=1))
         self.assert_rejected(data, "evidence classes")
 
+    def test_independent_calculation_needs_two_distinct_observations(self):
+        data = bundle()
+        second = copy.deepcopy(claim(data, 3))
+        second["claim_id"] = f"{R}:claim:7"
+        second["path"] = "perf.tokens_per_second_again"
+        data["claims"].append(second)
+        data["claims"].append(calc("8", "perf.same_lineage", [f"{R}:claim:3", f"{R}:claim:7"],
+                                   "Independent measurement", "integer", value=1))
+        self.assert_rejected(data, "two distinct observations")
+
+    def test_independent_calculation_with_two_observations_is_accepted(self):
+        data = bundle()
+        second_obs = copy.deepcopy(data["observations"][2])
+        second_obs["observation_id"] = U + "observation:bench-run:2"
+        data["observations"].append(second_obs)
+        second = copy.deepcopy(claim(data, 3))
+        second["claim_id"] = f"{R}:claim:7"
+        second["path"] = "perf.tokens_per_second_again"
+        second["basis"]["observation_id"] = second_obs["observation_id"]
+        data["claims"].append(second)
+        data["claims"].append(calc("8", "perf.two_runs", [f"{R}:claim:3", f"{R}:claim:7"],
+                                   "Independent measurement", "integer", value=1))
+        load(data)
+
+    def test_copied_fact_cannot_be_estimate(self):
+        data = bundle()
+        claim(data, 1)["evidence_class"] = "Estimate"
+        data["observations"][0]["evidence_class"] = "Estimate"
+        self.assert_rejected(data, "reference kind")
+
+    def test_kind_and_observation_class_errors_differ(self):
+        data = bundle()
+        claim(data, 1)["basis"]["reference_kind"] = "reproduced_observation"
+        kind_text = str(self.assert_rejected(data, "reference kind"))
+        data = bundle()
+        claim(data, 1)["evidence_class"] = "Independent measurement"
+        obs_text = str(self.assert_rejected(data, "its observation"))
+        self.assertNotEqual(kind_text, obs_text)
+
+    def test_confidence_inside_basis_is_refused(self):
+        data = bundle()
+        claim(data, 1)["basis"]["confidence"] = "High"
+        self.assert_rejected(data, "invalid synthetic claim")
+
     def test_calculation_from_unknown_input_must_stay_unknown(self):
         data = bundle()
         data["claims"].append(calc("7", "spec.filled", [f"{R}:claim:6"], "Estimate", "integer", value=0))

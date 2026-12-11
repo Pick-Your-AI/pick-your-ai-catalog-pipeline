@@ -18,6 +18,8 @@ Draft consistency rules:
 - `vendor_claim` must be Vendor claim. A copied fact cannot be Vendor claim.
 - `reproduced_observation` must be Independent measurement. A copied document is not a reproduction.
 - A calculation is Estimate, or it has the one grade that all its inputs share. A calculation cannot turn a vendor claim into primary documentation or a measurement.
+- A calculation graded Independent measurement must trace to at least two distinct observations. Two claims over one observation do not count.
+- A copied fact is Primary documentation or Independent measurement. It is never Estimate.
 - A calculation with an unknown input must stay unknown. Unknown never becomes zero, false or a guess.
 
 These are minimal synthetic checks. They are not an accepted evidence policy.

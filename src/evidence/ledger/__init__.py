@@ -28,7 +28,7 @@ _RELEASE_KEYS = {"release_id", "record_id", "path", "claim_id"}
 _CLASS_FOR_KIND = {
     "vendor_claim": {"Vendor claim"},
     "reproduced_observation": {"Independent measurement"},
-    "copied_fact": {"Primary documentation", "Independent measurement", "Estimate"},
+    "copied_fact": {"Primary documentation", "Independent measurement"},
 }
 
 
@@ -38,7 +38,13 @@ class LedgerError(ValueError):
 
 def _validator(name: str) -> Draft202012Validator:
     schema = json.loads((_SCHEMAS / name).read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
+
+
+# Built once at import: load() never touches the file system.
+_OBSERVATION_VALIDATOR = _validator("observation.schema.json")
+_CLAIM_VALIDATOR = _validator("claim.schema.json")
 
 
 def _valid_time(value: str) -> bool:
@@ -83,17 +89,22 @@ class Ledger:
         _check_shape(payload)
         payload = copy.deepcopy(payload)
         self._observations = _index(payload["observations"], "observation_id",
-                                    _validator("observation.schema.json"), "observation")
+                                    _OBSERVATION_VALIDATOR, "observation")
         for observation in self._observations.values():
             if not _valid_time(observation["captured_at"]):
                 _fail("invalid observation capture time")
         self._claims = _index(payload["claims"], "claim_id",
-                              _validator("claim.schema.json"), "claim")
+                              _CLAIM_VALIDATOR, "claim")
         for claim in self._claims.values():
             self._check_basis(claim)
         checked: dict[str, int] = {}
         for claim_id in self._claims:
             self._depth(claim_id, (), checked)
+        for claim in self._claims.values():
+            if (claim["basis"]["reference_kind"] == "calculation"
+                    and claim["evidence_class"] == "Independent measurement"
+                    and len(self._leaf_observations(claim["claim_id"])) < 2):
+                _fail("independent measurement needs two distinct observations")
         self._fields: dict[tuple[str, str], list[str]] = {}
         for claim in self._claims.values():
             self._fields.setdefault((claim["record_id"], claim["path"]), []).append(claim["claim_id"])
@@ -123,9 +134,10 @@ class Ledger:
                 _fail("claim names the wrong source for its observation")
             if observation["content_sha256"] != basis["content_sha256"]:
                 _fail("claim content digest does not match its observation")
-            if (claim["evidence_class"] != observation["evidence_class"]
-                    or claim["evidence_class"] not in _CLASS_FOR_KIND[kind]):
-                _fail("claim evidence class does not match its reference kind or observation")
+            if claim["evidence_class"] not in _CLASS_FOR_KIND[kind]:
+                _fail("claim evidence class does not match its reference kind")
+            if claim["evidence_class"] != observation["evidence_class"]:
+                _fail("claim evidence class does not match its observation")
             return
         inputs = []
         for input_id in basis["input_claim_ids"]:
@@ -139,6 +151,23 @@ class Ledger:
         input_classes = {i["evidence_class"] for i in inputs}
         if claim["evidence_class"] != "Estimate" and input_classes != {claim["evidence_class"]}:
             _fail("calculation cannot raise or mix evidence classes")
+
+    def _leaf_observations(self, claim_id: str) -> set[str]:
+        """Return the distinct leaf observation IDs behind a claim (graph is acyclic and bounded)."""
+        leaves: set[str] = set()
+        seen: set[str] = set()
+        pending = [claim_id]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            basis = self._claims[current]["basis"]
+            if basis["reference_kind"] == "calculation":
+                pending.extend(basis["input_claim_ids"])
+            else:
+                leaves.add(basis["observation_id"])
+        return leaves
 
     def _depth(self, claim_id: str, path: tuple, checked: dict) -> int:
         """Return lineage height; reject cycles and lineages over MAX_DEPTH."""
