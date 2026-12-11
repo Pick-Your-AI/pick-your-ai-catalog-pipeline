@@ -1,0 +1,505 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/main/schemas/entity-identity.schema.json",
+  "title": "Synthetic draft entity identity record (CP-05.01)",
+  "description": "Draft proposal for offline tests only. An opaque stable ID names one entity of one kind. The identity key is a closed, kind-specific set of components; labels never identify. Floating version names, label-to-identity checks, duplicate keys and reference kinds are checked by src/identity/keys.py, not by this schema alone.",
+  "$defs": {
+    "stable_id": {
+      "type": "string",
+      "maxLength": 146,
+      "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}$(?![\\s\\S])"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$(?![\\s\\S])"
+    },
+    "pinned": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f*^~<>|=,]+$(?![\\s\\S])"
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?![\\s\\S])"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,127}$(?![\\s\\S])"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "synthetic",
+    "id",
+    "entity_kind",
+    "identity_key",
+    "labels",
+    "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "entity-identity-draft-0.1.0"
+    },
+    "synthetic": {
+      "const": true
+    },
+    "id": {
+      "$ref": "#/$defs/stable_id"
+    },
+    "entity_kind": {
+      "enum": [
+        "organization",
+        "model_family",
+        "model_release",
+        "model_artifact",
+        "provider",
+        "provider_offering",
+        "hardware",
+        "dataset",
+        "dataset_release",
+        "dataset_split",
+        "paper",
+        "tool",
+        "application"
+      ]
+    },
+    "identity_key": {
+      "type": "object"
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "display_name",
+        "slugs",
+        "aliases"
+      ],
+      "description": "User-facing text. Never part of identity; a change here does not change the stable ID or key.",
+      "properties": {
+        "display_name": {
+          "$ref": "#/$defs/text"
+        },
+        "slugs": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/slug"
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "description": "Retired entities keep their stable ID and key. Supersession and tombstones belong to CP-05.04.",
+      "properties": {
+        "state": {
+          "enum": [
+            "active",
+            "retired"
+          ]
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "organization"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "org_ref"
+            ],
+            "properties": {
+              "org_ref": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "model_family"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "publisher_id",
+              "family_ref"
+            ],
+            "properties": {
+              "publisher_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "family_ref": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "model_release"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "family_id",
+              "version"
+            ],
+            "properties": {
+              "family_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "version": {
+                "$ref": "#/$defs/pinned"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "model_artifact"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sha256"
+            ],
+            "properties": {
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "provider"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "organization_id"
+            ],
+            "properties": {
+              "organization_id": {
+                "$ref": "#/$defs/stable_id"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "provider_offering"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider_id",
+              "release_id",
+              "route",
+              "region"
+            ],
+            "properties": {
+              "provider_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "release_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "route": {
+                "$ref": "#/$defs/pinned"
+              },
+              "region": {
+                "$ref": "#/$defs/region"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "hardware"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "vendor_id",
+              "sku"
+            ],
+            "properties": {
+              "vendor_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "sku": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "dataset"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "publisher_id",
+              "dataset_ref"
+            ],
+            "properties": {
+              "publisher_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "dataset_ref": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "dataset_release"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dataset_id",
+              "version"
+            ],
+            "properties": {
+              "dataset_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "version": {
+                "$ref": "#/$defs/pinned"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "dataset_split"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dataset_release_id",
+              "split"
+            ],
+            "properties": {
+              "dataset_release_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "split": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "paper"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "registry_id",
+              "paper_ref",
+              "revision"
+            ],
+            "properties": {
+              "registry_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "paper_ref": {
+                "$ref": "#/$defs/text"
+              },
+              "revision": {
+                "$ref": "#/$defs/pinned"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "tool"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "publisher_id",
+              "product_ref"
+            ],
+            "properties": {
+              "publisher_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "product_ref": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_kind": {
+            "const": "application"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "identity_key": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "publisher_id",
+              "product_ref"
+            ],
+            "properties": {
+              "publisher_id": {
+                "$ref": "#/$defs/stable_id"
+              },
+              "product_ref": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

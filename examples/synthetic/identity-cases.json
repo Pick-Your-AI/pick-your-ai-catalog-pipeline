@@ -1,0 +1,710 @@
+{
+  "schema_version": "entity-identity-cases-draft-0.1.0",
+  "synthetic": true,
+  "id": "urn:pya:synthetic:identity-cases",
+  "notice": "Synthetic fixture. Fictional organizations, products and identifiers. Not a real catalog, rights grant or review receipt.",
+  "identities": [
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:org:alpha",
+      "entity_kind": "organization",
+      "identity_key": {
+        "org_ref": "synthetic-alpha"
+      },
+      "labels": {
+        "display_name": "Synthetic Alpha Labs",
+        "slugs": [
+          "synthetic-alpha"
+        ],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:org:beta",
+      "entity_kind": "organization",
+      "identity_key": {
+        "org_ref": "synthetic-beta"
+      },
+      "labels": {
+        "display_name": "Synthetic Beta Systems",
+        "slugs": [
+          "synthetic-beta"
+        ],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:org:cloud",
+      "entity_kind": "organization",
+      "identity_key": {
+        "org_ref": "synthetic-cloud"
+      },
+      "labels": {
+        "display_name": "Synthetic Cloud Co",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:org:registry",
+      "entity_kind": "organization",
+      "identity_key": {
+        "org_ref": "synthetic-preprints"
+      },
+      "labels": {
+        "display_name": "Synthetic Preprint Registry",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:model_family:alpha-orbit",
+      "entity_kind": "model_family",
+      "identity_key": {
+        "publisher_id": "urn:pya:synthetic:org:alpha",
+        "family_ref": "orbit"
+      },
+      "labels": {
+        "display_name": "Orbit",
+        "slugs": [
+          "orbit"
+        ],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:model_family:beta-orbit",
+      "entity_kind": "model_family",
+      "identity_key": {
+        "publisher_id": "urn:pya:synthetic:org:beta",
+        "family_ref": "orbit"
+      },
+      "labels": {
+        "display_name": "Orbit",
+        "slugs": [
+          "beta-orbit"
+        ],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:model_release:alpha-orbit-1",
+      "entity_kind": "model_release",
+      "identity_key": {
+        "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+        "version": "1.0.0"
+      },
+      "labels": {
+        "display_name": "Orbit 1 (retired)",
+        "slugs": [],
+        "aliases": [
+          "Orbit One"
+        ]
+      },
+      "lifecycle": {
+        "state": "retired"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+      "entity_kind": "model_release",
+      "identity_key": {
+        "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+        "version": "2.0.0"
+      },
+      "labels": {
+        "display_name": "Orbit 2",
+        "slugs": [
+          "orbit-2"
+        ],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:model_artifact:alpha-orbit-2-weights",
+      "entity_kind": "model_artifact",
+      "identity_key": {
+        "sha256": "4279c5b9ef7bf5cdfd21fc84f7ff67adf0620f62b620e3fec8a83acbe0cd52ec"
+      },
+      "labels": {
+        "display_name": "Orbit 2 synthetic checkpoint",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:provider:cloud",
+      "entity_kind": "provider",
+      "identity_key": {
+        "organization_id": "urn:pya:synthetic:org:cloud"
+      },
+      "labels": {
+        "display_name": "Synthetic Cloud Co",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:provider_offering:cloud-orbit-2-eu",
+      "entity_kind": "provider_offering",
+      "identity_key": {
+        "provider_id": "urn:pya:synthetic:provider:cloud",
+        "release_id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+        "route": "orbit-2-0-0",
+        "region": "eu-west-synthetic"
+      },
+      "labels": {
+        "display_name": "Orbit 2 on Synthetic Cloud",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:provider_offering:cloud-orbit-2-us",
+      "entity_kind": "provider_offering",
+      "identity_key": {
+        "provider_id": "urn:pya:synthetic:provider:cloud",
+        "release_id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+        "route": "orbit-2-0-0",
+        "region": "us-east-synthetic"
+      },
+      "labels": {
+        "display_name": "Orbit 2 on Synthetic Cloud",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:hardware:alpha-ax-100",
+      "entity_kind": "hardware",
+      "identity_key": {
+        "vendor_id": "urn:pya:synthetic:org:alpha",
+        "sku": "AX-100"
+      },
+      "labels": {
+        "display_name": "AX-100",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:hardware:beta-ax-100",
+      "entity_kind": "hardware",
+      "identity_key": {
+        "vendor_id": "urn:pya:synthetic:org:beta",
+        "sku": "AX-100"
+      },
+      "labels": {
+        "display_name": "AX-100",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:dataset:alpha-quill",
+      "entity_kind": "dataset",
+      "identity_key": {
+        "publisher_id": "urn:pya:synthetic:org:alpha",
+        "dataset_ref": "quill"
+      },
+      "labels": {
+        "display_name": "Quill",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:dataset_release:alpha-quill-1",
+      "entity_kind": "dataset_release",
+      "identity_key": {
+        "dataset_id": "urn:pya:synthetic:dataset:alpha-quill",
+        "version": "1.0"
+      },
+      "labels": {
+        "display_name": "Quill 1.0",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:dataset_split:alpha-quill-1-test",
+      "entity_kind": "dataset_split",
+      "identity_key": {
+        "dataset_release_id": "urn:pya:synthetic:dataset_release:alpha-quill-1",
+        "split": "test"
+      },
+      "labels": {
+        "display_name": "Quill 1.0 test split",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:paper:orbit-report-v1",
+      "entity_kind": "paper",
+      "identity_key": {
+        "registry_id": "urn:pya:synthetic:org:registry",
+        "paper_ref": "synthetic.0001",
+        "revision": "v1"
+      },
+      "labels": {
+        "display_name": "Orbit technical report",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:paper:orbit-report-v2",
+      "entity_kind": "paper",
+      "identity_key": {
+        "registry_id": "urn:pya:synthetic:org:registry",
+        "paper_ref": "synthetic.0001",
+        "revision": "v2"
+      },
+      "labels": {
+        "display_name": "Orbit technical report",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:tool:alpha-cli",
+      "entity_kind": "tool",
+      "identity_key": {
+        "publisher_id": "urn:pya:synthetic:org:alpha",
+        "product_ref": "alpha-cli"
+      },
+      "labels": {
+        "display_name": "Alpha CLI",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    },
+    {
+      "schema_version": "entity-identity-draft-0.1.0",
+      "synthetic": true,
+      "id": "urn:pya:synthetic:application:beta-chat",
+      "entity_kind": "application",
+      "identity_key": {
+        "publisher_id": "urn:pya:synthetic:org:beta",
+        "product_ref": "beta-chat"
+      },
+      "labels": {
+        "display_name": "Beta Chat",
+        "slugs": [],
+        "aliases": []
+      },
+      "lifecycle": {
+        "state": "active"
+      }
+    }
+  ],
+  "historical_references": [
+    {
+      "reference_id": "urn:pya:synthetic:reference:saved-build-pin-1",
+      "target_id": "urn:pya:synthetic:model_release:alpha-orbit-1",
+      "label_at_recording": "Orbit One"
+    }
+  ],
+  "rejected_cases": [
+    {
+      "case_id": "urn:pya:synthetic:case:floating-latest",
+      "expected_code": "unpinned_version",
+      "reason": "A floating tag is not an exact release.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-latest",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+          "version": "latest"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:version-range",
+      "expected_code": "unpinned_version",
+      "reason": "A version range is not an exact release.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-range",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+          "version": "^2"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:paper-current",
+      "expected_code": "unpinned_version",
+      "reason": "A paper identity needs an exact revision.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:paper:orbit-report-current",
+        "entity_kind": "paper",
+        "identity_key": {
+          "registry_id": "urn:pya:synthetic:org:registry",
+          "paper_ref": "synthetic.0001",
+          "revision": "current"
+        },
+        "labels": {
+          "display_name": "Orbit technical report",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:floating-route",
+      "expected_code": "floating_route",
+      "reason": "A route that can move to another release is not an exact offering.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:provider_offering:cloud-orbit-latest",
+        "entity_kind": "provider_offering",
+        "identity_key": {
+          "provider_id": "urn:pya:synthetic:provider:cloud",
+          "release_id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+          "route": "orbit-latest",
+          "region": "eu-west-synthetic"
+        },
+        "labels": {
+          "display_name": "Orbit latest on Synthetic Cloud",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:offering-without-region",
+      "expected_code": "key_fields",
+      "reason": "Region is part of the offering key and has no default.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:provider_offering:cloud-orbit-2-any",
+        "entity_kind": "provider_offering",
+        "identity_key": {
+          "provider_id": "urn:pya:synthetic:provider:cloud",
+          "release_id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+          "route": "orbit-2-0-0"
+        },
+        "labels": {
+          "display_name": "Orbit 2 on Synthetic Cloud",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:family-by-label",
+      "expected_code": "reference_format",
+      "reason": "References use stable IDs, never display labels.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-by-label",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "Orbit",
+          "version": "3.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:duplicate-key",
+      "expected_code": "duplicate_key",
+      "reason": "Same kind and components as an existing release.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-2-copy",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+          "version": "2.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:id-reused-for-other-kind",
+      "expected_code": "duplicate_id",
+      "reason": "One stable ID cannot name a release and a checkpoint.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-2",
+        "entity_kind": "model_artifact",
+        "identity_key": {
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "labels": {
+          "display_name": "Orbit 2 checkpoint",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:family-points-to-organization",
+      "expected_code": "wrong_kind_reference",
+      "reason": "A release must point to a model family.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-wrong-kind",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:org:alpha",
+          "version": "3.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:missing-family",
+      "expected_code": "dangling_reference",
+      "reason": "A reference must resolve to an identity in the collection.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-dangling",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:missing",
+          "version": "3.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:alias-is-another-id",
+      "expected_code": "label_is_identity",
+      "reason": "A label must not be a stable ID.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-3",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+          "version": "3.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": [
+            "urn:pya:synthetic:model_release:alpha-orbit-2"
+          ]
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:uppercase-hash",
+      "expected_code": "component_type",
+      "reason": "Digests are lowercase hex; the module does not rewrite values.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": true,
+        "id": "urn:pya:synthetic:model_artifact:upper",
+        "entity_kind": "model_artifact",
+        "identity_key": {
+          "sha256": "4279C5B9EF7BF5CDFD21FC84F7FF67ADF0620F62B620E3FEC8A83ACBE0CD52EC"
+        },
+        "labels": {
+          "display_name": "Upper-case digest",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "case_id": "urn:pya:synthetic:case:not-synthetic",
+      "expected_code": "synthetic_marker",
+      "reason": "Fixtures keep synthetic=true.",
+      "record": {
+        "schema_version": "entity-identity-draft-0.1.0",
+        "synthetic": false,
+        "id": "urn:pya:synthetic:model_release:alpha-orbit-4",
+        "entity_kind": "model_release",
+        "identity_key": {
+          "family_id": "urn:pya:synthetic:model_family:alpha-orbit",
+          "version": "4.0.0"
+        },
+        "labels": {
+          "display_name": "Orbit candidate",
+          "slugs": [],
+          "aliases": []
+        },
+        "lifecycle": {
+          "state": "active"
+        }
+      }
+    }
+  ]
+}

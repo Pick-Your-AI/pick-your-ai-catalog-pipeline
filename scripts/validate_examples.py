@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 SCHEMA_MAP = {
     "synthetic-model.json": "catalog-record.schema.json",
     "synthetic-hardware.json": "catalog-record.schema.json",
@@ -268,6 +270,8 @@ def validate(root=ROOT):
     errors = []
     loaded = {}
     expected_paths = {root / "examples" / name for name in SCHEMA_MAP}
+    expected_paths.add(root / "examples" / IDENTITY_CASES)
+    errors.extend(identity_case_errors(root))
     actual_paths = set((root / "examples").rglob("*.json"))
     for extra in sorted(actual_paths - expected_paths):
         errors.append(f"{extra.relative_to(root)}: unregistered example has no explicit schema and synthetic validation")
@@ -353,6 +357,50 @@ def validate(root=ROOT):
     return errors
 
 
+# CP-05.01 identity-case fixture. Its schema is the checked-in contract at
+# ROOT, not a copy under the validated root.
+IDENTITY_CASES = "synthetic/identity-cases.json"
+IDENTITY_SCHEMA = ROOT / "schemas" / "entity-identity.schema.json"
+
+
+def identity_case_errors(root=ROOT):
+    """Check the synthetic CP-05.01 identity cases.
+
+    Every accepted identity must pass the schema and the collection rules.
+    Every rejected case must fail with exactly its expected code. Historical
+    references must resolve by stable ID. This never grants a use.
+    """
+    from src.identity.keys import check_registry
+
+    name = IDENTITY_CASES
+    try:
+        cases = read_json(Path(root) / "examples" / name)
+        schema = read_json(IDENTITY_SCHEMA)
+        if not _bounded_fixture_data(cases):
+            return [f"{name}: fixture bounds"]
+        if (type(cases) is not dict or cases.get("synthetic") is not True
+                or not _synthetic_identity(cases.get("id"))):
+            return [f"{name}: fixture must keep synthetic=true and a synthetic identity"]
+        identities = cases["identities"]
+        errors = []
+        for i, record in enumerate(identities):
+            errors.extend(f"{name}: identities/{i}/{message}" for message in schema_errors(record, schema))
+        errors.extend(f"{name}: identities/{i}: {code}" for i, code in check_registry(identities))
+        if errors:
+            return errors
+        known = {record["id"] for record in identities}
+        for reference in cases["historical_references"]:
+            if reference["target_id"] not in known:
+                errors.append(f"{name}: historical reference does not resolve by stable ID")
+        for case in cases["rejected_cases"]:
+            codes = {code for _, code in check_registry(identities + [case["record"]])}
+            if codes != {case["expected_code"]}:
+                errors.append(f"{name}: rejected case {case['case_id']} did not fail with its expected code")
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+        return [f"{name}: {type(exc).__name__}"]
+    return errors
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -363,7 +411,7 @@ def main(argv=None):
         for message in errors:
             print("- " + message, file=sys.stderr)
         return 1
-    print("PASS: 3 draft schemas, 5 synthetic examples, byte-integrity and rejection checks; no production eligibility.")
+    print("PASS: 3 draft schemas, 5 synthetic examples, 1 identity-case fixture, byte-integrity and rejection checks; no production eligibility.")
     return 0
 
 
