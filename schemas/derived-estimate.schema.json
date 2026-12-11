@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/derived-estimate.schema.json",
+  "title": "Synthetic derived cost and energy estimate proposal",
+  "description": "Draft-only CP-09.03 shape. An estimate keeps its exact inputs, formula version, scenario and uncertainty range. It has no universal point estimate and is never rank-eligible in this draft. A schema-valid fixture is not a source authorization, a measured result or a publication receipt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "publication_eligible", "ranking_eligible", "estimate_id", "formula", "scenario", "inputs", "components", "result", "inputs_sha256"],
+  "properties": {
+    "schema_version": {"const": "derived-estimate-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "publication_eligible": {"const": false},
+    "ranking_eligible": {"const": false, "description": "No cost or energy ranking is made in this draft. Comparability is CP-09.04."},
+    "estimate_id": {"$ref": "#/$defs/synthetic_id"},
+    "formula": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formula_id", "version"],
+      "properties": {
+        "formula_id": {"$ref": "#/$defs/synthetic_id"},
+        "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "workload", "currency", "horizon_hours", "excluded_components"],
+      "properties": {
+        "region": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$(?![\\s\\S])"},
+        "workload": {"$ref": "#/$defs/synthetic_id"},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$(?![\\s\\S])"},
+        "horizon_hours": {"$ref": "#/$defs/decimal"},
+        "excluded_components": {"type": "array", "uniqueItems": true, "items": {"enum": ["compute", "energy", "amortization", "labor"]}}
+      }
+    },
+    "inputs": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/input"}},
+    "components": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "status", "low", "high"],
+        "properties": {
+          "component": {"enum": ["compute", "energy", "amortization", "labor"]},
+          "status": {"enum": ["included", "excluded", "missing"]},
+          "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+          "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]}
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "low", "high", "qualifiers", "withheld_reasons"],
+      "properties": {
+        "state": {"enum": ["bounded", "withheld"]},
+        "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "qualifiers": {"type": "array", "uniqueItems": true, "items": {"enum": ["assumed_inputs", "excluded_components", "range_not_point"]}},
+        "withheld_reasons": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_]{1,64}$(?![\\s\\S])"}}
+      }
+    },
+    "inputs_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"}
+  },
+  "$defs": {
+    "synthetic_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"},
+    "decimal": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$(?![\\s\\S])"},
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "kind", "state", "unit", "fact_ref", "fact_version", "value", "low", "high", "basis", "reason"],
+      "properties": {
+        "role": {"enum": ["compute_rate", "utilization", "power_draw", "energy_price", "amortization", "labor"]},
+        "kind": {"enum": ["rate", "utilization", "power_measurement", "amortization", "labor_assumption"]},
+        "state": {"enum": ["measured", "assumed", "unknown"]},
+        "unit": {"enum": ["currency_per_hour", "fraction", "kilowatt", "currency_per_kilowatt_hour"]},
+        "fact_ref": {"oneOf": [{"$ref": "#/$defs/synthetic_id"}, {"type": "null"}]},
+        "fact_version": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 2147483647}, {"type": "null"}]},
+        "value": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "basis": {"oneOf": [{"type": "string", "minLength": 8, "maxLength": 500}, {"type": "null"}]},
+        "reason": {"oneOf": [{"type": "string", "minLength": 8, "maxLength": 500}, {"type": "null"}]}
+      },
+      "allOf": [
+        {"if": {"properties": {"state": {"const": "measured"}}}, "then": {"properties": {"value": {"type": "string"}, "low": {"type": "null"}, "high": {"type": "null"}, "fact_ref": {"type": "string"}, "fact_version": {"type": "integer"}, "reason": {"type": "null"}}}},
+        {"if": {"properties": {"state": {"const": "assumed"}}}, "then": {"properties": {"value": {"type": "null"}, "low": {"type": "string"}, "high": {"type": "string"}, "basis": {"type": "string"}, "reason": {"type": "null"}}}},
+        {"if": {"properties": {"state": {"const": "unknown"}}}, "then": {"properties": {"value": {"type": "null"}, "low": {"type": "null"}, "high": {"type": "null"}, "reason": {"type": "string"}}}}
+      ]
+    }
+  }
+}
