@@ -174,7 +174,9 @@ class GateTest(unittest.TestCase):
     def test_dot_segments_in_path_are_out_of_scope(self):
         for tail in ("/../outside", "/a/../../outside", "/./page", "/%2e%2e/outside",
                      "/%2E%2E/outside", "/.%2e/outside", "/%252e%252e/outside",
-                     "/a%2f..%2f..%2foutside", "/.."):
+                     "/a%2f..%2f..%2foutside", "/..",
+                     "/alpha/..\\..\\outside", "/..\\outside", "/a\\b",
+                     "/a%5c..%5c..%5coutside", "/a%5C..", "/a%255c..%255coutside"):
             h = Harness()
             self.assertEqual(h.gate.request(req(url=BASE + tail)).reasons,
                              ("url_out_of_scope",), tail)

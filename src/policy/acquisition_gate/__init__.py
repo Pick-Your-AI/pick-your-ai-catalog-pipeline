@@ -3,8 +3,9 @@
 The gate wraps an injected ``fetch`` function. It calls ``fetch`` only after:
 1. the request has a clean shape and an https URL with no credentials or query,
 2. the URL is inside the exact scope of a retention rule for that source
-   (a path with a ``.`` or ``..`` segment, also in percent-encoded form, is
-   out of scope; the checked URL is the one passed to ``fetch``),
+   (a path with a ``.`` or ``..`` segment or a backslash, also in
+   percent-encoded form, is out of scope; the checked URL is the one passed
+   to ``fetch``),
 3. the injected ``decide`` callable allows the ``retrieve`` operation,
 4. the rule's request limit has room.
 Any other case is a denial and makes zero outbound calls. A ``decide`` error
@@ -79,9 +80,16 @@ def scrub_url(url):
 
 
 def _has_dot_segment(path):
-    """True if any path segment is ``.`` or ``..`` after repeated percent-decoding."""
+    """True if the path has a backslash, or a ``.`` or ``..`` segment.
+
+    The check runs again after each round of percent-decoding. Some servers
+    treat a backslash as a path separator, so any backslash fails closed, and
+    segments are split on both ``/`` and ``\\``.
+    """
     for _ in range(8):
-        if any(seg in (".", "..") for seg in path.split("/")):
+        if "\\" in path:
+            return True
+        if any(seg in (".", "..") for seg in path.replace("\\", "/").split("/")):
             return True
         decoded = unquote(path)
         if decoded == path:

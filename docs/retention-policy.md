@@ -8,7 +8,7 @@ Work item: CP-03.02. This is a draft for offline code. It is not a real retentio
 
 1. The request has the exact fields, an `https` URL, no user name or password, no query and no fragment.
 2. A rule exists for the source and material, and a synthetic rule is not used for a production request.
-3. The URL path has no `.` or `..` segment, also in percent-encoded form. The URL is inside the rule's exact URL prefixes and the data category matches. The checked URL is the URL passed to `fetch`.
+3. The URL path has no `.` or `..` segment and no backslash, also in percent-encoded form. A backslash is out of scope because some servers treat it as a path separator. The URL is inside the rule's exact URL prefixes and the data category matches. The checked URL is the URL passed to `fetch`.
 4. The request is not credentialed. Credentialed account access is denied until a rule can state it. [gap]
 5. The source-use decision allows `retrieve`. An error from the decision check is a denial.
 6. If the request asks to store: the rule names a storage class, an access role and a positive retention time, and the decision allows `store`.
