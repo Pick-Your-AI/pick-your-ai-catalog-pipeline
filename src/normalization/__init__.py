@@ -19,6 +19,9 @@ TRANSFORMATION_VERSION = "synthetic-normalization-0.1"
 UNIT_TABLE_VERSION = "synthetic-units-0.1"
 
 MAX_INPUT_LENGTH = 256
+# Bound on the final canonical plain string: at most MAX_EXPONENT + 1 digits
+# before the decimal point and at most MAX_EXPONENT digits after it. The same
+# rule applies to zero. It is checked on the value that is formatted.
 MAX_EXPONENT = 1000
 STATES = ("present", "absent", "unknown", "empty", "not_applicable")
 FAMILIES = ("decimal", "quantity", "date", "datetime", "version", "text")
@@ -63,13 +66,26 @@ def _decimal_exact(text: str) -> Decimal:
         value = Decimal(text, context=Context(prec=MAX_INPUT_LENGTH + 8, traps=[InvalidOperation]))
     except InvalidOperation:
         _reject("invalid decimal")
-    if not value.is_finite() or abs(value.adjusted()) > MAX_EXPONENT:
+    if not value.is_finite():
         _reject("decimal out of range")
     return value
 
 
+def _plain_size(value: Decimal) -> tuple:
+    """Digits before and after the point of format(value, "f"), without formatting."""
+    _, digits, exponent = value.as_tuple()
+    whole = len(digits) + exponent if value != 0 else 1
+    return max(1, whole), max(0, -exponent)
+
+
 def _plain(value: Decimal) -> str:
-    """Exact plain-notation string. Trailing zeros (precision) are kept."""
+    """Exact plain-notation string. Trailing zeros (precision) are kept.
+
+    Rejects a value outside the bound before the string is built.
+    """
+    whole, frac = _plain_size(value)
+    if whole > MAX_EXPONENT + 1 or frac > MAX_EXPONENT:
+        _reject("decimal out of range")
     text = format(value, "f")
     return text[1:] if value == 0 and text.startswith("-") else text
 
@@ -98,14 +114,17 @@ def normalize_quantity(text: str, unit: str, dimension: str, target_unit: str | 
     if unit not in table or target not in table:
         _reject("unit not in dimension")
     value = _decimal_exact(text)
+    # Early stop for a non-zero value that no unit factor (at most 2**40) can
+    # bring back inside the bound. It only rejects what the final check would
+    # also reject, and keeps the arithmetic inside the context limits.
+    if value != 0 and abs(value.adjusted()) > 2 * MAX_EXPONENT:
+        _reject("decimal out of range")
     ctx = Context(prec=MAX_INPUT_LENGTH * 2, traps=[InvalidOperation, Inexact])
     try:
         base = ctx.multiply(value, Decimal(table[unit]))
         converted = ctx.divide(base, Decimal(table[target]))
     except (InvalidOperation, Inexact):
         _reject("conversion not exact")
-    if abs(converted.adjusted()) > MAX_EXPONENT:
-        _reject("decimal out of range")
     shown = value if unit == target else (converted.normalize(ctx) if converted != 0 else Decimal(0))
     return {"canonical": _plain(shown),
             "unit": target, "dimension": dimension, "source_unit": unit,

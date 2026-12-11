@@ -56,6 +56,51 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(normalize_quantity("80.0", "GB", "information", "GB")["canonical"], "80.0")
 
 
+def _sides(canonical):
+    whole, _, frac = canonical.lstrip("-").partition(".")
+    return len(whole), len(frac)
+
+
+class MagnitudeBoundTests(unittest.TestCase):
+    """One bound on the final canonical string: at most 1001 digits before the
+    point and at most 1000 after it. Zero follows the same rule."""
+
+    def assert_out_of_range(self, fn, *args):
+        with self.assertRaises(NormalizationError) as cm:
+            fn(*args)
+        self.assertEqual(str(cm.exception), "decimal out of range")
+
+    def test_decimal_bound_is_on_the_canonical_string(self):
+        self.assertEqual(_sides(normalize_decimal("1e1000")["canonical"]), (1001, 0))
+        self.assertEqual(_sides(normalize_decimal("1e-1000")["canonical"]), (1, 1000))
+        self.assert_out_of_range(normalize_decimal, "1e1001")
+        self.assert_out_of_range(normalize_decimal, "1e-1001")
+        self.assert_out_of_range(normalize_decimal, "1.0e-1000")
+
+    def test_zero_follows_the_same_rule(self):
+        for exp in ("e-999", "e+1000", "e+999999999"):
+            out = normalize_decimal("0.0" + exp)["canonical"]
+            self.assertLessEqual(_sides(out)[1], 1000)
+        self.assertEqual(normalize_decimal("0.0e+1000")["canonical"], "0")
+        for exp in ("e-1000", "e-999999999"):
+            self.assert_out_of_range(normalize_decimal, "0.0" + exp)
+            self.assert_out_of_range(normalize_decimal, "1.0" + exp)
+
+    def test_quantity_bound_is_on_the_converted_result(self):
+        out = normalize_quantity("1e1001", "B", "information", "kB")["canonical"]
+        self.assertEqual(out, "1" + "0" * 998)
+        self.assert_out_of_range(normalize_quantity, "1e1000", "h", "duration", "ms")
+        self.assert_out_of_range(normalize_quantity, "1e-1000", "B", "information", "kB")
+        self.assert_out_of_range(normalize_quantity, "1e999999", "B", "information", "kB")
+        self.assertEqual(normalize_quantity("0e999999", "B", "information", "kB")["canonical"], "0")
+
+    def test_same_unit_quantity_is_checked_too(self):
+        self.assertEqual(_sides(normalize_quantity("1e1000", "B", "information")["canonical"]),
+                         (1001, 0))
+        self.assert_out_of_range(normalize_quantity, "1e1001", "B", "information")
+        self.assert_out_of_range(normalize_quantity, "1.000e-998", "B", "information")
+
+
 class DateTests(unittest.TestCase):
     def test_iso_date(self):
         self.assertEqual(normalize_date("2026-02-28")["canonical"], "2026-02-28")
