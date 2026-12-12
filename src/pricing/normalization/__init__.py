@@ -224,10 +224,12 @@ def select_rate(facts: list[dict], request: Mapping[str, Any]) -> dict:
         if fact["route_id"] != request["route_id"] or fact["meter"]["meter_id"] != meter_id \
                 or fact["currency"] != request["currency"] or fact["price_type"] not in types:
             continue
+        if not _in_force(fact, at):
+            continue
         if type(fact["region"]) is not str:
             region_unknown = True
             continue
-        if fact["region"] != request["region"] or not _in_force(fact, at):
+        if fact["region"] != request["region"]:
             continue
         reason = _undecidable(fact, request)
         if reason is not None:
@@ -248,7 +250,8 @@ def select_rate(facts: list[dict], request: Mapping[str, Any]) -> dict:
     return {"state": "known", "price_fact_id": fact["price_fact_id"],
             "price_type": fact["price_type"], "unit_price": fact["unit_price"],
             "unit_quantity": fact["unit_quantity"], "interval": fact["interval"],
-            "billing_rules": fact["billing_rules"], "evidence": dict(fact["evidence"]),
+            "billing_rules": copy.deepcopy(fact["billing_rules"]),
+            "evidence": dict(fact["evidence"]),
             "source_use_decision_ref": fact["source_use_decision_ref"]}
 
 

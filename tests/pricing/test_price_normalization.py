@@ -298,6 +298,19 @@ class SelectRateTests(unittest.TestCase):
         self.assertEqual(select_rate(facts, request(price_types=["discounted"]))["unit_price"],
                          "1.00")
 
+    def test_expired_unknown_region_does_not_shadow_no_matching_rate(self):
+        facts = load_price_facts([
+            fact("old", valid_until="2026-06-01T00:00:00Z",
+                 region={"state": "unknown", "reason": "legacy rate"}),
+        ])
+        self.assertEqual(select_rate(facts, request())["reason"], "no_matching_rate")
+
+    def test_select_rate_billing_rules_cannot_mutate_loaded_facts(self):
+        facts = load_price_facts([fact("a")])
+        selected = select_rate(facts, request())
+        selected["billing_rules"]["rounding"]["state"] = "not_evidenced"
+        self.assertEqual(facts[0]["billing_rules"]["rounding"]["state"], "evidenced")
+
     def test_rate_carries_evidence_and_separate_source_use(self):
         facts = load_price_facts([fact("a", source_use_decision_ref=None)])
         result = select_rate(facts, request())
