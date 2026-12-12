@@ -62,6 +62,19 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(set(r["artifacts"].values()), {"expired"})
         self.assertFalse(r["complete"])
 
+    def test_retention_deadline_is_inclusive_on_a_leap_day(self):
+        receipt = make_receipt()
+        for item in receipt["artifacts"]:
+            item["retention"]["allowed_until"] = "2028-02-29"
+        self.assertTrue(verify_receipt(receipt, SUPPLIED, "2028-02-29")["complete"])
+        next_day = verify_receipt(receipt, SUPPLIED, "2028-03-01")
+        self.assertEqual(set(next_day["artifacts"].values()), {"expired"})
+
+    def test_as_of_requires_a_canonical_calendar_date(self):
+        for as_of in ("2026-02-30", "2027-02-29", "0000-01-01", "2028-02-29\n"):
+            with self.subTest(as_of=as_of), self.assertRaises(ReceiptError):
+                verify_receipt(make_receipt(), SUPPLIED, as_of)
+
     def test_unavailable_and_not_retained_stay_unverified(self):
         rc = make_receipt()
         rc["artifacts"][0] = artifact("public-ref", PUBLIC, "public_reference", status="unavailable")
@@ -120,6 +133,13 @@ class ValidationTests(unittest.TestCase):
                                            "redaction_required": True}
         with self.assertRaises(ReceiptError):
             validate_receipt(rc)
+
+    def test_retention_deadline_requires_a_calendar_date(self):
+        for allowed_until in ("2026-02-30", "2027-02-29", "0000-01-01"):
+            receipt = make_receipt()
+            receipt["artifacts"][0]["retention"]["allowed_until"] = allowed_until
+            with self.subTest(allowed_until=allowed_until), self.assertRaises(ReceiptError):
+                validate_receipt(receipt)
 
     def test_duplicate_artifact_rejected(self):
         rc = make_receipt()

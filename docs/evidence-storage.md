@@ -10,6 +10,8 @@ Each artifact in a receipt has one visibility: `public_reference`, `protected` o
 
 `verify_receipt(receipt, supplied_bytes, as_of)` compares the exact bytes of supplied artifacts. Results per artifact: `verified`, `hash_mismatch`, `size_mismatch`, `expired`, `unavailable`, `not_retained`, `not_supplied`. The date is passed in, so no clock is read. Missing or expired evidence is reported, never rebuilt. `complete` is true only if every artifact is `verified`. A matching hash shows artifact identity, not reuse rights.
 
+`as_of` and `allowed_until` use calendar dates in `YYYY-MM-DD` form. The retention deadline includes the `allowed_until` date.
+
 ## Public projection
 
 `public_projection(receipt)` keeps the research commit, observation IDs, access path and IDs. For a protected artifact it leaves out the hash and size, because a hash of a small or guessable input can reveal it. Neither result type includes content.

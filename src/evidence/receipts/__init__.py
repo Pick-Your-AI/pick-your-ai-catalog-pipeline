@@ -14,13 +14,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "evidence-receipt.schema.json"
-_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_DATE_FORMAT = FormatChecker(formats=("date",))
 
 
 class ReceiptError(ValueError):
@@ -29,7 +28,7 @@ class ReceiptError(ValueError):
 
 def validate_receipt(receipt: dict) -> None:
     schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
-    if not Draft202012Validator(schema).is_valid(receipt):
+    if not Draft202012Validator(schema, format_checker=_DATE_FORMAT).is_valid(receipt):
         raise ReceiptError("invalid synthetic evidence receipt")
     ids = [a["artifact_id"] for a in receipt["artifacts"]]
     if len(ids) != len(set(ids)):
@@ -52,7 +51,7 @@ def verify_receipt(receipt: dict, supplied: dict, as_of: str) -> dict:
     echoed. Missing evidence is reported, never reconstructed.
     """
     validate_receipt(receipt)
-    if not isinstance(as_of, str) or not _DATE.match(as_of):
+    if not isinstance(as_of, str) or not _DATE_FORMAT.conforms(as_of, "date"):
         raise ReceiptError("invalid as_of date")
     if not isinstance(supplied, dict) or any(type(v) is not bytes for v in supplied.values()):
         raise ReceiptError("supplied artifacts must be bytes")

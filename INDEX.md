@@ -8,6 +8,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Source-use schema](schemas/v0.1/source-use-decision.schema.json) | Material/field scope and distinct retrieval, retention, display, redistribution, commercial-use and derivation decisions. |
 | [Release schema](schemas/v0.1/release-manifest.schema.json) | Artifact digests, channel, approvals and publication eligibility. |
 | [Schema inventory](schemas/README.md) | Draft contract boundaries and validation entry points. |
+| [Evidence receipts](docs/evidence-storage.md), [receipt schema](schemas/evidence-receipt.schema.json) | Synthetic artifact verification, retention deadlines and public projection. |
 | [Evidence assessment](schemas/evidence-assessment.schema.json), [evidence grades](docs/evidence-grades.md) | Separate evidence class, confidence, review state and reproduction. |
 | [Freshness](docs/freshness.md), [policy schema](schemas/freshness-policy.schema.json) | Pinned versus current claims, timestamp roles, source-specific intervals and rights holds. |
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
