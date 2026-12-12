@@ -137,6 +137,20 @@ class DeriveTests(unittest.TestCase):
         self.assertEqual(estimate["result"]["withheld_reasons"], ["out_of_range_compute"])
         self.assertTrue(verify_estimate(estimate))
 
+    def test_maximum_precision_energy_records_out_of_range(self):
+        largest = "999999999999999999.999999999999999999"
+        spec = request(excluded=("compute", "amortization", "labor"))
+        spec["scenario"]["horizon_hours"] = largest
+        spec["inputs"][1] = measured("utilization", "0.999999999999999999")
+        spec["inputs"][2] = measured("power_draw", largest)
+        spec["inputs"][3] = measured("energy_price", largest)
+        estimate = derive_estimate(spec)
+        self.assertEqual(estimate["components"][1],
+                         {"component": "energy", "status": "out_of_range",
+                          "low": None, "high": None})
+        self.assertEqual(estimate["result"]["withheld_reasons"], ["out_of_range_energy"])
+        self.assertTrue(verify_estimate(estimate))
+
     def test_labor_cannot_be_recorded_as_measured(self):
         spec = request(excluded=())
         spec["inputs"][-1] = measured("labor", "2")

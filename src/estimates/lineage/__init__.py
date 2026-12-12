@@ -66,7 +66,9 @@ def _text(value: Decimal) -> str:
 
 
 def _ctx() -> Context:
-    ctx = Context(prec=120, Emin=-300, Emax=300)
+    # The schema allows 36 digits per factor and 18 fractional digits at utilization <= 1.
+    # A four-factor energy coefficient therefore fits in 126 digits.
+    ctx = Context(prec=128, Emin=-300, Emax=300)
     ctx.traps[Inexact] = True
     ctx.traps[InvalidOperation] = True
     return ctx
