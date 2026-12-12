@@ -37,9 +37,25 @@ def _safe_path(path: str) -> bool:
 
 
 def _receipt(status: str, packet_sha: str | None, errors: list[str], **extra: Any) -> dict[str, Any]:
-    # Fixed codes only. Submitted text is never echoed.
+    # Error codes never copy submitted values.
     return {"synthetic": True, "status": status, "packet_sha256": packet_sha,
             "errors": sorted(set(errors)), "rights_cleared": False, "review_complete": False, **extra}
+
+
+def _schema_error_codes(packet: dict[str, Any]) -> list[str]:
+    errors = []
+    for failure in _VALIDATOR.iter_errors(packet):
+        if failure.validator == "required":
+            # This schema uses fixed object keys and array indexes at every level.
+            path = tuple(str(part) for part in failure.absolute_path)
+            errors.extend(
+                "missing_field:" + ".".join((*path, name))
+                for name in failure.validator_value
+                if name not in failure.instance
+            )
+        else:
+            errors.append("invalid_schema")
+    return errors
 
 
 def receive(raw: bytes, seen: MutableMapping[str, str]) -> dict[str, Any]:
@@ -62,12 +78,12 @@ def receive(raw: bytes, seen: MutableMapping[str, str]) -> dict[str, Any]:
         if key not in _SCHEMA["properties"]:
             errors.append("forged_clearance" if _CLEARANCE_WORDS.search(str(key)) else "unknown_field")
     for name in _SCHEMA["required"]:
-        if name not in packet:
+        if name != "source_use_ref" and name not in packet:
             errors.append("missing_field:" + name)
-    if packet.get("source_use_ref") is None and "source_use_ref" in packet:
+    if packet.get("source_use_ref") is None:
         errors.append("missing_authority:source_use_ref")
-    if not errors and next(_VALIDATOR.iter_errors(packet), None) is not None:
-        errors.append("invalid_schema")
+    if not errors:
+        errors.extend(_schema_error_codes(packet))
     if not errors:
         paths = [f["path"] for f in packet["source"]["files"]]
         if not all(_safe_path(p) for p in paths):

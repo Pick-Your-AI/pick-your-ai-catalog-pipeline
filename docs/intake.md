@@ -19,13 +19,29 @@ so the package uses an underscore.
 
 - `queued_for_review`: shape is valid. Rights and review gates are still open.
   `rights_cleared` and `review_complete` are always false.
-  The receipt carries only the packet sha256, the submission id and fixed
-  fields. Free text such as `evidence_limitations` stays in the stored packet.
+  The receipt includes the packet SHA-256, submission ID, metadata-only flag
+  and intended use. The caller retains the exact packet bytes and uses the
+  receipt's SHA-256 to recover the packet for review, including its evidence
+  limitations and claimed source metadata.
 - `duplicate`: same bytes seen before. The original submission id is kept.
-- `rejected`: fixed error codes, for example `missing_field:<name>`,
+- `rejected`: fixed error codes, for example `missing_field:source.commit`,
   `missing_authority:source_use_ref`, `forged_clearance`, `unknown_field`,
   `unsafe_path`, `duplicate_path`, `oversized_archive`, `invalid_schema`,
-  `invalid_bounded_json`, `invalid_payload_size`. Submitted text is never echoed.
+  `invalid_bounded_json`, and `invalid_payload_size`. An omitted or null
+  source-use reference receives the same missing-authority code. Other malformed
+  field values receive `invalid_schema`. Error codes exclude submitted values.
+
+## Synthetic example
+
+The fixture includes the example packet, its referenced metadata and the
+expected queue receipt. The repository and commit are fictional. The test
+checks the metadata file's size and SHA-256 and verifies the full receipt
+against the exact bytes of `packet.json`.
+[Open the synthetic fixture](../tests/intake/research_packet/fixtures/).
+
+```bash
+python -m unittest tests.intake.research_packet.test_research_packet -v
+```
 
 ## Limits
 

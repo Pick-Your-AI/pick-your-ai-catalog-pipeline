@@ -1,7 +1,7 @@
 """Offline positive and negative tests for synthetic research packet intake."""
 from __future__ import annotations
 
-from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import socket
@@ -10,20 +10,13 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(ROOT))
 from src.intake.research_packet import receive  # noqa: E402
 
 
 def packet():
-    return {
-        "schema_version": "manual-submission-draft-0.1.0", "synthetic": True,
-        "submission_id": "urn:pya:synthetic:submission:one",
-        "submitter": {"authority_id": "urn:pya:synthetic:authority:one", "claimed_role": "researcher"},
-        "source": {"repository": "https://example.invalid/synthetic-research", "commit": "a" * 40,
-                   "files": [{"path": "notes/metadata.json", "sha256": "b" * 64, "size_bytes": 120}]},
-        "intended_use": "internal_review", "source_use_ref": "urn:pya:synthetic:rights:fictional-lab:1",
-        "evidence_limitations": "Synthetic. Source checked only; not independently reproduced.",
-        "metadata_only": True}
+    return json.loads((FIXTURE_DIR / "packet.json").read_bytes())
 
 
 def raw(value):
@@ -31,6 +24,17 @@ def raw(value):
 
 
 class IntakeTests(unittest.TestCase):
+    def test_synthetic_example_matches_metadata_and_full_receipt(self):
+        submitted = (FIXTURE_DIR / "packet.json").read_bytes()
+        metadata = (FIXTURE_DIR / "source-metadata.json").read_bytes()
+        self.assertEqual(json.loads(submitted)["source"]["files"], [{
+            "path": "source-metadata.json",
+            "sha256": hashlib.sha256(metadata).hexdigest(),
+            "size_bytes": len(metadata),
+        }])
+        expected = json.loads((FIXTURE_DIR / "queued-receipt.json").read_bytes())
+        self.assertEqual(receive(submitted, {}), expected)
+
     def test_accepts_only_to_review_queue_and_never_clears_rights(self):
         r = receive(raw(packet()), {})
         self.assertEqual(r["status"], "queued_for_review")
@@ -54,6 +58,44 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(r["status"], "rejected")
         self.assertIn("missing_field:submitter", r["errors"])
         self.assertIn("missing_authority:source_use_ref", r["errors"])
+
+    def test_missing_provenance_fields_are_rejected_with_fixed_codes(self):
+        cases = (
+            (("submission_id",), "missing_field:submission_id"),
+            (("submitter", "authority_id"), "missing_field:submitter.authority_id"),
+            (("submitter", "claimed_role"), "missing_field:submitter.claimed_role"),
+            (("source",), "missing_field:source"),
+            (("source", "repository"), "missing_field:source.repository"),
+            (("source", "commit"), "missing_field:source.commit"),
+            (("source", "files"), "missing_field:source.files"),
+            (("source", "files", 0, "path"), "missing_field:source.files.0.path"),
+            (("source", "files", 0, "sha256"), "missing_field:source.files.0.sha256"),
+            (("source", "files", 0, "size_bytes"), "missing_field:source.files.0.size_bytes"),
+            (("intended_use",), "missing_field:intended_use"),
+            (("source_use_ref",), "missing_authority:source_use_ref"),
+            (("evidence_limitations",), "missing_field:evidence_limitations"),
+        )
+        for path, code in cases:
+            with self.subTest(path=path):
+                submitted = packet()
+                container = submitted
+                for part in path[:-1]:
+                    container = container[part]
+                del container[path[-1]]
+                seen = {}
+                outcome = receive(raw(submitted), seen)
+                self.assertEqual(outcome["status"], "rejected")
+                self.assertEqual(outcome["errors"], [code])
+                self.assertEqual(seen, {})
+
+    def test_provenance_digests_require_exact_text(self):
+        p = packet()
+        p["source"]["commit"] += "\n"
+        self.assertEqual(receive(raw(p), {})["errors"], ["invalid_schema"])
+
+        p = packet()
+        p["source"]["files"][0]["sha256"] += "\n"
+        self.assertEqual(receive(raw(p), {})["errors"], ["invalid_schema"])
 
     def test_forged_clearance_and_unknown_fields_rejected(self):
         for key, code in (("rights_cleared", "forged_clearance"), ("review_receipt", "forged_clearance"),
