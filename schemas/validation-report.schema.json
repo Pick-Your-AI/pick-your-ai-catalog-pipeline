@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pya:catalog:validation-report-draft:0.1",
+  "title": "Synthetic structural validation report (non-authoritative draft, CP-07.01)",
+  "description": "A pass means the record shape and local checks passed. It never means rights clearance, source accuracy, review or publication. Findings carry codes and structural paths only, never submitted values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "catalog_authority", "publication_eligible", "wire_version", "gates", "structural_result", "findings", "findings_truncated"],
+  "properties": {
+    "schema_version": {"const": "validation-report-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "catalog_authority": {"const": "none"},
+    "publication_eligible": {"const": false},
+    "wire_version": {"type": "string", "maxLength": 64},
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "semantic", "evidence", "rights", "acceptance"],
+      "properties": {
+        "schema": {"enum": ["pass", "fail"]},
+        "semantic": {"enum": ["pass", "fail", "unknown", "not_evaluated"]},
+        "evidence": {"enum": ["pass", "fail", "not_evaluated"]},
+        "rights": {"const": "not_evaluated"},
+        "acceptance": {"const": "not_evaluated"}
+      }
+    },
+    "structural_result": {"enum": ["pass", "fail"]},
+    "findings": {
+      "type": "array",
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "code", "path"],
+        "properties": {
+          "gate": {"enum": ["schema", "semantic", "evidence"]},
+          "code": {"type": "string", "pattern": "^[a-z0-9_]{1,64}$(?![\\s\\S])"},
+          "path": {"type": "string", "maxLength": 256}
+        }
+      }
+    },
+    "findings_truncated": {"type": "boolean"}
+  },
+  "allOf": [
+    {"if": {"properties": {"structural_result": {"const": "pass"}}, "required": ["structural_result"]},
+     "then": {"properties": {"gates": {"properties": {"schema": {"const": "pass"}, "semantic": {"const": "pass"}, "evidence": {"const": "pass"}}}, "findings": {"maxItems": 0}}}}
+  ]
+}
