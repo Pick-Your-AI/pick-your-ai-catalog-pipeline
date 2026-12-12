@@ -1,5 +1,7 @@
 # Catalog Pipeline glossary
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/glossaries/catalog-pipeline)
+
 Scoped reading guide for #121, checked 2026-12-08 against main `103b632`. These are **proposed vocabulary bindings**, not frozen dictionary entries or changes to existing wire values.
 
 The IDs, upper classes and definitions below reuse the relevant main-supported subset of [PossumXI’s #125 hand-back](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/cfd8e46e57da3c4911669ca26ca80e8141c8d15f/docs/contracts/vocab-handback-draft.yaml). Component-kind and unknown citations are relocated to existing main files. Proposed modality, category, billing and dataset mappings remain in [#125](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/125), stacked on #116; their acceptance is not duplicated here.
