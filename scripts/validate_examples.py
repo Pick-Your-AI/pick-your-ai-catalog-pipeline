@@ -271,6 +271,8 @@ def validate(root=ROOT):
     errors.extend(handoff_example_errors(root))
     loaded = {}
     expected_paths = {root / "examples" / name for name in SCHEMA_MAP}
+    expected_paths.add(root / "examples" / IDENTITY_CASES)
+    errors.extend(identity_case_errors(root))
     actual_paths = set((root / "examples").rglob("*.json"))
     for extra in sorted(actual_paths - expected_paths - {root / "examples" / HANDOFF_NAME}):
         errors.append(f"{extra.relative_to(root)}: unregistered example has no explicit schema and synthetic validation")
@@ -356,6 +358,50 @@ def validate(root=ROOT):
     return errors
 
 
+# CP-05.01 identity-case fixture. Its schema is the checked-in contract at
+# ROOT, not a copy under the validated root.
+IDENTITY_CASES = "synthetic/identity-cases.json"
+IDENTITY_SCHEMA = ROOT / "schemas" / "entity-identity.schema.json"
+
+
+def identity_case_errors(root=ROOT):
+    """Check the synthetic CP-05.01 identity cases.
+
+    Every accepted identity must pass the schema and the collection rules.
+    Every rejected case must fail with exactly its expected code. Historical
+    references must resolve by stable ID. This never grants a use.
+    """
+    from src.identity.keys import check_registry
+
+    name = IDENTITY_CASES
+    try:
+        cases = read_json(Path(root) / "examples" / name)
+        schema = read_json(IDENTITY_SCHEMA)
+        if not _bounded_fixture_data(cases):
+            return [f"{name}: fixture bounds"]
+        if (type(cases) is not dict or cases.get("synthetic") is not True
+                or not _synthetic_identity(cases.get("id"))):
+            return [f"{name}: fixture must keep synthetic=true and a synthetic identity"]
+        identities = cases["identities"]
+        errors = []
+        for i, record in enumerate(identities):
+            errors.extend(f"{name}: identities/{i}/{message}" for message in schema_errors(record, schema))
+        errors.extend(f"{name}: identities/{i}: {code}" for i, code in check_registry(identities))
+        if errors:
+            return errors
+        known = {record["id"] for record in identities}
+        for reference in cases["historical_references"]:
+            if reference["target_id"] not in known:
+                errors.append(f"{name}: historical reference does not resolve by stable ID")
+        for case in cases["rejected_cases"]:
+            codes = {code for _, code in check_registry(identities + [case["record"]])}
+            if codes != {case["expected_code"]}:
+                errors.append(f"{name}: rejected case {case['case_id']} did not fail with its expected code")
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+        return [f"{name}: {type(exc).__name__}"]
+    return errors
+
+
 HANDOFF_NAME = "synthetic/handoff.json"
 HANDOFF_SCHEMA = "schemas/research-handoff.schema.json"
 HANDOFF_MAX_WRAPPER_BYTES = 1_048_576
@@ -411,7 +457,7 @@ def main(argv=None):
         for message in errors:
             print("- " + message, file=sys.stderr)
         return 1
-    print("PASS: 3 draft schemas, 5 synthetic examples, 1 exact-byte research handoff fixture, byte-integrity and rejection checks; no production eligibility.")
+    print("PASS: 3 draft schemas, 5 synthetic examples, 1 identity-case fixture, 1 exact-byte research handoff fixture, byte-integrity and rejection checks; no production eligibility.")
     return 0
 
 
