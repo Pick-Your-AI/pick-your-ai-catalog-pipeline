@@ -130,6 +130,8 @@ def facet_counts(doc):
 
 def project(doc, locale):
     """Return term rows for one locale. Ids never change; a missing label stays unknown."""
+    if type(locale) is not str or not locale:
+        raise TaxonomyError("locale_invalid")
     if taxonomy_errors(doc):
         raise TaxonomyError("taxonomy_invalid")
     rows = []

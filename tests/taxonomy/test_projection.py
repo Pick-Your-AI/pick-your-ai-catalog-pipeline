@@ -141,6 +141,31 @@ class TaxonomyTest(unittest.TestCase):
         t["synthetic"] = False
         with self.assertRaises(TaxonomyError):
             project(t, "en")
+        for bad_locale in (None, "", 123, ["en"]):
+            with self.subTest(locale=bad_locale), self.assertRaises(TaxonomyError):
+                project(taxonomy(), bad_locale)
+
+    def test_trailing_newlines_are_rejected_in_schemas(self):
+        for rel_edit in (
+            {"id": U + "rel:one\n"},
+            {"source_id": U + "model:a\n"},
+            {"target_id": U + "hardware:b\n"},
+            {"region_constraint": {"status": "listed", "regions": ["DE\n"]}},
+        ):
+            self.assertEqual(relationship_errors(edge(**rel_edit)), ["relationship_schema_invalid"])
+        for mut in (
+            lambda t: t.update(taxonomy_id=U + "taxonomy:one\n"),
+            lambda t: t["entities"][0].update(id=U + "e:a\n"),
+            lambda t: t["terms"][0].update(id=U + "term:t1\n"),
+            lambda t: t["terms"][0]["labels"].__setitem__("en\n", "Summarize"),
+        ):
+            t = taxonomy()
+            mut(t)
+            self.assertEqual(taxonomy_errors(t), ["taxonomy_schema_invalid"])
+            with self.assertRaises(TaxonomyError):
+                facet_counts(t)
+            with self.assertRaises(TaxonomyError):
+                project(t, "en")
 
 
 if __name__ == "__main__":

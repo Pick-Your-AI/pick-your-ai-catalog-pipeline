@@ -9,10 +9,10 @@
   "properties": {
     "schema_version": {"const": "catalog-pipeline-relationship-draft-0.1.0"},
     "synthetic": {"const": true},
-    "id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
     "relation": {"enum": ["authored_by", "offered_by", "evaluated_on", "runs_on", "superseded_by", "derived_from", "compatible_with", "suitable_for"]},
-    "source_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
-    "target_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "source_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
+    "target_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
     "direction": {"enum": ["source_to_target", "target_to_source", "both", "unknown"]},
     "support": {"enum": ["claimed", "observed", "reviewed", "unknown"]},
     "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -31,7 +31,7 @@
       "required": ["status", "regions"],
       "properties": {
         "status": {"enum": ["unknown", "all_regions", "listed"]},
-        "regions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$"}}
+        "regions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$(?![\\s\\S])"}}
       }
     }
   }
