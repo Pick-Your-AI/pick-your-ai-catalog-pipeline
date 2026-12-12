@@ -1,0 +1,1 @@
+"""Synthetic authorization boundary tests."""
