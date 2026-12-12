@@ -1,0 +1,472 @@
+"""CP-04.01 connector runtime: discover, fetch, parse and emit (synthetic draft).
+
+The runtime owns every boundary. An adapter only proposes start URLs, turns a
+parsed page into candidate items and proposes the next page. The runtime:
+
+* checks the destination against the manifest allowlist before every request;
+* asks the injected rights check for a ``retrieve`` permit before every request,
+  including redirects and later pages, and denies when no check is given;
+* gives the transport only the credentials that the scope declares;
+* enforces request, page, byte, redirect and observation limits;
+* parses bytes with the bounded untrusted-JSON parser;
+* emits only frozen ``CandidateObservation`` objects in state ``candidate``.
+
+There is no publish, approve or review operation here. This module opens no
+socket and performs no retrieval itself: the caller injects the transport. The
+worker runtime (D-010) and first source (D-009) are still awaiting decision, so
+only synthetic transports exist in this repository.
+
+Failures carry fixed codes. They never echo source text or credential values.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from decimal import Decimal
+import hashlib
+import json
+import re
+from types import MappingProxyType
+from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
+from urllib.parse import unquote, unquote_plus, urlsplit
+
+from src.connectors.manifest import load_manifest
+from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
+
+CANDIDATE_STATE = "candidate"
+RETRIEVE = "retrieve"
+MAX_VALUE_TEXT = 10_000
+_ITEM_KEYS = frozenset({"subject", "field_path", "value"})
+_SUBJECT = re.compile(r"urn:pya:[a-z0-9][a-z0-9:._-]{0,199}")
+_REASON = re.compile(r"[A-Za-z0-9_:\[\].-]{1,120}")
+_RUN_ID = re.compile(r"urn:pya:synthetic:run:[a-z0-9][a-z0-9:._-]{0,199}")
+_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_PATH_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
+_QUERY_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*")
+REDACTED = "[redacted]"
+_UNQUOTE_ROUNDS = 4  # bounded: deeper nesting is refused as a possible secret
+
+
+class ConnectorConfigError(ValueError):
+    """The run cannot start. Raised before any request. Fixed text only."""
+
+
+@dataclass(frozen=True)
+class ScopeView:
+    """What an adapter may see about its scope: no credentials, product or rights."""
+
+    scope_id: str
+    source_id: str
+    material_id: str
+    field_paths: tuple
+
+
+@dataclass(frozen=True)
+class FetchRequest:
+    """One request handed to the transport. The transport must not follow redirects."""
+
+    url: str
+    timeout_seconds: int
+    max_response_bytes: int
+    credentials: Mapping[str, str] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class FetchResponse:
+    status: int
+    body: bytes = b""
+    location: Optional[str] = None
+
+
+class Adapter(Protocol):
+    def discover(self, scope: ScopeView) -> Iterable[str]: ...
+
+    def parse(self, page: Any, scope: ScopeView) -> Iterable[Mapping[str, Any]]: ...
+
+    def next_page(self, page: Any, url: str, scope: ScopeView) -> Optional[str]: ...
+
+
+Transport = Callable[[FetchRequest], FetchResponse]
+# A rights check takes a CP-03.01-shaped request dict and returns an object with
+# ``allowed`` (bool) and ``decision_refs`` (sequence). The draft evaluator in
+# PR #135 (``src.policy.source_use.evaluate``) has this shape when bound to a
+# registry; this module does not import it.
+RightsCheck = Callable[[dict], Any]
+
+
+@dataclass(frozen=True)
+class RequestReceipt:
+    receipt_id: str
+    run_id: str
+    sequence: int
+    scope_id: str
+    url: str
+    requested_at: str
+    outcome: str
+    status: Optional[int]
+    content_sha256: Optional[str]
+    byte_length: int
+    rights_decision_refs: tuple
+    connector_id: str
+    connector_version: str
+    parser_version: str
+    synthetic: bool = True
+
+    def as_dict(self):
+        result = {name: getattr(self, name) for name in self.__dataclass_fields__}
+        result["rights_decision_refs"] = [list(ref) for ref in self.rights_decision_refs]
+        return result
+
+
+@dataclass(frozen=True)
+class CandidateObservation:
+    """An unreviewed observation. It is never an approved catalog record."""
+
+    observation_id: str
+    run_id: str
+    scope_id: str
+    source_id: str
+    material_id: str
+    subject: str
+    field_path: str
+    value: Any
+    receipt_id: str
+    content_sha256: str
+    rights_decision_refs: tuple
+    connector_id: str
+    connector_version: str
+    parser_version: str
+    synthetic: bool = True
+
+    @property
+    def state(self):
+        return CANDIDATE_STATE
+
+
+@dataclass(frozen=True)
+class Failure:
+    code: str
+    scope_id: Optional[str] = None
+    index: Optional[int] = None
+    reasons: tuple = ()
+
+
+@dataclass(frozen=True)
+class RunResult:
+    run_id: str
+    observations: tuple
+    receipts: tuple
+    failures: tuple
+    synthetic: bool = True
+
+
+class _Stop(Exception):
+    """Internal: stop the current scope or run with one failure."""
+
+    def __init__(self, failure, whole_run=False):
+        super().__init__(failure.code)
+        self.failure = failure
+        self.whole_run = whole_run
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _digest(*parts):
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+
+
+class _Run:
+    def __init__(self, manifest, adapter, transport, rights_check, credentials, clock, run_id):
+        self.manifest = manifest
+        self.adapter = adapter
+        self.transport = transport
+        self.rights_check = rights_check
+        self.credentials = credentials
+        self.clock = clock
+        self.run_id = run_id
+        self.quotas = manifest["quotas"]
+        self.secrets = tuple(sorted({v for v in credentials.values() if v}, key=len, reverse=True))
+        self.requests = 0
+        self.observations = []
+        self.receipts = []
+        self.failures = []
+
+    # -- helpers ---------------------------------------------------------
+    def _now(self):
+        try:
+            value = self.clock()
+        except Exception:
+            value = None
+        if type(value) is not str or _TIMESTAMP.fullmatch(value) is None:
+            raise _Stop(Failure("clock_invalid"), whole_run=True)
+        return value
+
+    def _redact(self, text):
+        for secret in self.secrets:
+            text = text.replace(secret, REDACTED)
+        if self._has_secret(text):
+            return REDACTED  # an encoded secret cannot be cut out exactly
+        return text
+
+    def _has_secret(self, text):
+        """True when text holds a secret, also in percent-encoded form.
+
+        Decoding repeats a bounded number of rounds. Text that still decodes
+        further after the last round counts as holding a secret (fail closed).
+        """
+        if not self.secrets:
+            return False
+        forms = frontier = {text}
+        for _round in range(_UNQUOTE_ROUNDS):
+            frontier = {decode(form) for form in frontier
+                        for decode in (unquote, unquote_plus)} - forms
+            if not frontier:
+                break
+            forms = forms | frontier
+        else:
+            if any(decode(form) != form for form in frontier
+                   for decode in (unquote, unquote_plus)):
+                return True
+        return any(secret in form for form in forms for secret in self.secrets)
+
+    def _match_destination(self, scope, url):
+        """Return the allowlisted destination that matches url, or None."""
+        if type(url) is not str or len(url) > 2048:
+            return None
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return None
+        if (parts.scheme != "https" or parts.username is not None or parts.password is not None
+                or port is not None or parts.fragment or parts.geturl() != url
+                or _PATH_CHARS.fullmatch(parts.path) is None
+                or _QUERY_CHARS.fullmatch(parts.query) is None):
+            return None
+        for segment in parts.path.split("/"):
+            decoded = unquote(segment)
+            if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
+                return None
+        host = parts.netloc
+        for dest in scope["destinations"]:
+            prefix = dest["path_prefix"]
+            if host == dest["host"] and (parts.path == prefix or parts.path.startswith(
+                    prefix if prefix.endswith("/") else prefix + "/")):
+                return dest
+        return None
+
+    def _rights(self, scope, as_of):
+        request = {
+            "product_id": scope["product_id"],
+            "operation": RETRIEVE,
+            "as_of": as_of,
+            "production": False,
+            "fields": [
+                {"path": path,
+                 "sources": [{"source_id": scope["source_id"], "material_id": scope["material_id"]}]}
+                for path in scope["field_paths"]
+            ],
+        }
+        if self.rights_check is None:
+            raise _Stop(Failure("rights_check_missing", scope["scope_id"]))
+        try:
+            verdict = self.rights_check(copy.deepcopy(request))
+            allowed = getattr(verdict, "allowed", None)
+            reasons = tuple(r for r in tuple(getattr(verdict, "reasons", ()) or ())
+                            if type(r) is str and _REASON.fullmatch(r))
+            refs = json.loads(json.dumps(list(getattr(verdict, "decision_refs", ()) or ()),
+                                         allow_nan=False))
+        except Exception:
+            raise _Stop(Failure("rights_check_error", scope["scope_id"])) from None
+        if allowed is not True:
+            raise _Stop(Failure("rights_denied", scope["scope_id"], reasons=reasons))
+        if not refs or any(type(ref) is not list or not ref
+                           or any(type(p) not in (str, int) or type(p) is bool for p in ref)
+                           for ref in refs):
+            raise _Stop(Failure("rights_permit_without_decision_ref", scope["scope_id"]))
+        return tuple(tuple(ref) for ref in refs)
+
+    def _receipt(self, scope, url, requested_at, outcome, status, body, refs):
+        sequence = len(self.receipts)
+        receipt = RequestReceipt(
+            receipt_id="urn:pya:synthetic:receipt:" + _digest(self.run_id, str(sequence)),
+            run_id=self.run_id, sequence=sequence, scope_id=scope["scope_id"],
+            url=self._redact(url), requested_at=requested_at, outcome=outcome, status=status,
+            content_sha256=hashlib.sha256(body).hexdigest() if body is not None else None,
+            byte_length=len(body) if body is not None else 0, rights_decision_refs=refs,
+            connector_id=self.manifest["connector_id"],
+            connector_version=self.manifest["connector_version"],
+            parser_version=self.manifest["parser_version"])
+        self.receipts.append(receipt)
+        return receipt
+
+    # -- stages ----------------------------------------------------------
+    def fetch(self, scope, url):
+        """Fetch one page, following redirects only inside the allowlist."""
+        sid = scope["scope_id"]
+        for _hop in range(self.quotas["max_redirects"] + 1):
+            dest = self._match_destination(scope, url)
+            if dest is None:
+                raise _Stop(Failure("destination_not_allowlisted", sid))
+            # Only the credentials the manifest ties to this destination, per hop.
+            allowed_creds = MappingProxyType(
+                {key: self.credentials[key] for key in dest.get("credential_ids", ())
+                 if key in scope["credential_ids"]})
+            if self._has_secret(url):
+                raise _Stop(Failure("credential_in_url", sid))
+            if self.requests >= self.quotas["max_requests_per_run"]:
+                raise _Stop(Failure("request_quota_exceeded", sid), whole_run=True)
+            requested_at = self._now()
+            refs = self._rights(scope, requested_at)
+            self.requests += 1
+            request = FetchRequest(url, self.quotas["timeout_seconds"],
+                                   self.quotas["max_response_bytes"], allowed_creds)
+            try:
+                response = self.transport(request)
+            except Exception:
+                self._receipt(scope, url, requested_at, "transport_error", None, None, refs)
+                raise _Stop(Failure("transport_error", sid)) from None
+            if (type(response) is not FetchResponse or type(response.status) is not int
+                    or type(response.body) is not bytes):
+                self._receipt(scope, url, requested_at, "transport_error", None, None, refs)
+                raise _Stop(Failure("transport_response_invalid", sid))
+            if len(response.body) > self.quotas["max_response_bytes"]:
+                self._receipt(scope, url, requested_at, "too_large", response.status, None, refs)
+                raise _Stop(Failure("response_too_large", sid))
+            if response.status in (301, 302, 303, 307, 308):
+                self._receipt(scope, url, requested_at, "redirect", response.status,
+                              response.body, refs)
+                url = response.location
+                continue
+            if response.status != 200:
+                self._receipt(scope, url, requested_at, "http_error", response.status,
+                              response.body, refs)
+                raise _Stop(Failure("http_status_not_ok", sid))
+            receipt = self._receipt(scope, url, requested_at, "fetched", 200, response.body, refs)
+            return receipt, response.body
+        raise _Stop(Failure("too_many_redirects", sid))
+
+    def parse(self, scope, view, receipt, body):
+        sid = scope["scope_id"]
+        try:
+            page = parse_untrusted_json(body, max_bytes=self.quotas["max_response_bytes"])
+        except UnsafeJSONError:
+            raise _Stop(Failure("malformed_content", sid)) from None
+        try:
+            items = list(self.adapter.parse(copy.deepcopy(page), view))
+        except Exception:
+            raise _Stop(Failure("adapter_parse_error", sid)) from None
+        for index, item in enumerate(items):
+            self.emit(scope, receipt, index, item)
+        return page
+
+    def _valid_value(self, value):
+        if type(value) is bool or type(value) is int:
+            return True
+        if type(value) is Decimal:
+            return value.is_finite()
+        if type(value) is str:
+            return 0 < len(value) <= MAX_VALUE_TEXT and "\x00" not in value
+        return False
+
+    def emit(self, scope, receipt, index, item):
+        sid = scope["scope_id"]
+        if not isinstance(item, Mapping) or set(item.keys()) != _ITEM_KEYS:
+            self.failures.append(Failure("observation_shape_invalid", sid, index))
+            return
+        subject, path, value = item["subject"], item["field_path"], item["value"]
+        if type(subject) is not str or _SUBJECT.fullmatch(subject) is None:
+            self.failures.append(Failure("observation_subject_invalid", sid, index))
+            return
+        if type(path) is not str or path not in scope["field_paths"]:
+            self.failures.append(Failure("observation_field_not_in_scope", sid, index))
+            return
+        if not self._valid_value(value):
+            self.failures.append(Failure("observation_value_invalid", sid, index))
+            return
+        if self._has_secret(subject) or (type(value) is str and self._has_secret(value)):
+            self.failures.append(Failure("observation_contains_credential", sid, index))
+            return
+        if len(self.observations) >= self.quotas["max_observations_per_run"]:
+            raise _Stop(Failure("observation_quota_exceeded", sid), whole_run=True)
+        self.observations.append(CandidateObservation(
+            observation_id="urn:pya:synthetic:observation:" + _digest(
+                self.run_id, receipt.receipt_id, str(index)),
+            run_id=self.run_id, scope_id=sid, source_id=scope["source_id"],
+            material_id=scope["material_id"], subject=subject, field_path=path, value=value,
+            receipt_id=receipt.receipt_id, content_sha256=receipt.content_sha256,
+            rights_decision_refs=receipt.rights_decision_refs,
+            connector_id=self.manifest["connector_id"],
+            connector_version=self.manifest["connector_version"],
+            parser_version=self.manifest["parser_version"]))
+
+    def run_scope(self, scope):
+        sid = scope["scope_id"]
+        view = ScopeView(sid, scope["source_id"], scope["material_id"], tuple(scope["field_paths"]))
+        try:
+            starts = list(self.adapter.discover(view))
+        except Exception:
+            raise _Stop(Failure("adapter_discover_error", sid)) from None
+        if not starts:
+            raise _Stop(Failure("nothing_discovered", sid))
+        if any(type(url) is not str for url in starts):
+            raise _Stop(Failure("destination_not_allowlisted", sid))
+        paginate = "paginate" in self.manifest["capabilities"]
+        pages = 0
+        seen = set()
+        for url in starts:
+            while url is not None:
+                if pages >= self.quotas["max_pages_per_scope"]:
+                    raise _Stop(Failure("page_quota_exceeded", sid))
+                if type(url) is not str:
+                    raise _Stop(Failure("destination_not_allowlisted", sid))
+                if url in seen:
+                    raise _Stop(Failure("pagination_loop", sid))
+                seen.add(url)
+                pages += 1
+                receipt, body = self.fetch(scope, url)
+                page = self.parse(scope, view, receipt, body)
+                if not paginate:
+                    break
+                try:
+                    url = self.adapter.next_page(copy.deepcopy(page), url, view)
+                except Exception:
+                    raise _Stop(Failure("adapter_next_page_error", sid)) from None
+
+    def run(self):
+        for scope in self.manifest["scopes"]:
+            try:
+                self.run_scope(scope)
+            except _Stop as stop:
+                self.failures.append(stop.failure)
+                if stop.whole_run:
+                    break
+        return RunResult(self.run_id, tuple(self.observations), tuple(self.receipts),
+                         tuple(self.failures))
+
+
+def run_connector(manifest, adapter, *, transport, rights_check, run_id,
+                  credentials=None, clock=_utc_now):
+    """Run one synthetic connector pass and return candidates, receipts and failures.
+
+    ``rights_check`` is required in the signature on purpose: pass ``None`` and
+    every scope is denied with ``rights_check_missing``. ``credentials`` maps a
+    declared credential id to its value; values never appear in results.
+    """
+    manifest = load_manifest(manifest)
+    if type(run_id) is not str or _RUN_ID.fullmatch(run_id) is None:
+        raise ConnectorConfigError("run_id must be a synthetic run URN")
+    if not callable(transport):
+        raise ConnectorConfigError("transport must be callable")
+    if rights_check is not None and not callable(rights_check):
+        raise ConnectorConfigError("rights_check must be callable or None")
+    credentials = dict(credentials or {})
+    declared = {entry["credential_id"] for entry in manifest["credentials"]}
+    if set(credentials) != declared:
+        raise ConnectorConfigError("credentials must match the declared credential ids exactly")
+    if any(type(value) is not str or not value for value in credentials.values()):
+        raise ConnectorConfigError("credential values must be non-empty text")
+    return _Run(manifest, adapter, transport, rights_check, credentials, clock, run_id).run()

@@ -1,0 +1,64 @@
+"""CP-04.01 connector manifest loading and checks (synthetic draft only).
+
+A manifest declares what one adapter may do. It is not a source-use decision
+and it grants no right. This module reads no network and no file other than
+the repository schema.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "connector-manifest.schema.json"
+
+
+class ManifestError(ValueError):
+    """The manifest is not usable. Messages are fixed text and never echo input."""
+
+
+def load_schema():
+    return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def _plain(value):
+    """Return a deep plain-JSON copy; reject NaN, custom types and cycles."""
+    return json.loads(json.dumps(value, allow_nan=False))
+
+
+def manifest_errors(manifest):
+    """Return a list of fixed-text errors. An empty list means a usable manifest."""
+    try:
+        manifest = _plain(manifest)
+    except (TypeError, ValueError, RecursionError):
+        return ["manifest is not plain JSON"]
+    if not Draft202012Validator(load_schema()).is_valid(manifest):
+        return ["manifest does not match schemas/connector-manifest.schema.json"]
+    errors = []
+    declared = [entry["credential_id"] for entry in manifest["credentials"]]
+    if len(declared) != len(set(declared)):
+        errors.append("duplicate credential id")
+    scope_ids = [scope["scope_id"] for scope in manifest["scopes"]]
+    if len(scope_ids) != len(set(scope_ids)):
+        errors.append("duplicate scope id")
+    used = set()
+    for scope in manifest["scopes"]:
+        if not set(scope["credential_ids"]) <= set(declared):
+            errors.append("scope refers to an undeclared credential")
+        used.update(scope["credential_ids"])
+        for dest in scope["destinations"]:
+            if not set(dest.get("credential_ids", [])) <= set(scope["credential_ids"]):
+                errors.append("destination refers to a credential outside its scope")
+    if set(declared) - used:
+        errors.append("declared credential is not used by any scope")
+    return errors
+
+
+def load_manifest(manifest):
+    """Validate and return a private deep copy that the caller cannot change later."""
+    errors = manifest_errors(manifest)
+    if errors:
+        raise ManifestError(errors[0])
+    return copy.deepcopy(_plain(manifest))
