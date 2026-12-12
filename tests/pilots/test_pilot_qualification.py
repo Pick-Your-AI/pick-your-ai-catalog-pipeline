@@ -369,14 +369,33 @@ class DraftEvaluatorIntegrationTests(unittest.TestCase):
 
     def test_empty_registry_denies_every_operation(self):
         try:
-            from src.policy.source_use import evaluate
+            from src.policy.source_use import evaluate, registry_errors
         except ImportError:
             self.skipTest("draft source-use evaluator not on this branch")
-        registry = {"schema_version": "catalog-pipeline-source-use-registry-draft-0.1.0",
-                    "synthetic": True, "decisions": [], "standing_exclusions": []}
-        report = full(candidate(), rights_check=lambda request: evaluate(registry, request))
-        self.assertEqual(gate(report, "field_rights").status, "unmet")
-        self.assertTrue(all(r.endswith(":denied") for r in gate(report, "field_rights").reasons))
+        registry = {
+            "schema_version": "catalog-pipeline-source-use-registry-draft-0.1.0",
+            "synthetic": True,
+            "registry_id": "urn:pya:synthetic:registry:pilot-checklist",
+            "decisions": [],
+            "standing_exclusions": [],
+        }
+        self.assertEqual(registry_errors(registry), [])
+        denials = {}
+
+        def check(request):
+            verdict = evaluate(registry, request)
+            denials[request["operation"]] = verdict.reasons
+            return verdict
+
+        report = full(candidate(), rights_check=check)
+        rights = gate(report, "field_rights")
+        self.assertEqual(rights.status, "unmet")
+        self.assertEqual(denials, {
+            "retrieve": ("field[0]:no_decision", "field[1]:no_decision"),
+            "store": ("field[0]:no_decision",),
+            "commercial_display": ("field[0]:no_decision",),
+        })
+        self.assertEqual(rights.reasons, tuple(f"operation:{op}:denied" for op in denials))
 
 
 if __name__ == "__main__":
