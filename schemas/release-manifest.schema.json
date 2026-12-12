@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/release-manifest.schema.json",
+  "title": "Synthetic snapshot build manifest draft 0.1 (CP-10.01)",
+  "description": "Draft proposal for a deterministic snapshot manifest. Synthetic only: it is unsigned, not publication eligible and not an adopted consumer contract. Signing custody (D-011) and current-pointer semantics (D-012) are open decisions and are not represented here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "synthetic",
+    "publication_eligible",
+    "signature",
+    "build",
+    "source_set",
+    "parent_release",
+    "component_revisions",
+    "schema_versions",
+    "included_decision_ids",
+    "excluded_candidate_count",
+    "records",
+    "outputs",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "catalog-pipeline-snapshot-manifest-draft-0.1.0"
+    },
+    "synthetic": {
+      "const": true
+    },
+    "publication_eligible": {
+      "const": false
+    },
+    "signature": {
+      "type": "null",
+      "description": "Always null in this draft. A signature needs an accepted custody decision (D-011) and belongs to CP-10.02."
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "builder",
+        "version",
+        "canonical_encoding",
+        "compression"
+      ],
+      "properties": {
+        "builder": {
+          "const": "pya-synthetic-snapshot-builder"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "canonical_encoding": {
+          "const": "json-sorted-keys-compact-utf8-lf-v1"
+        },
+        "compression": {
+          "const": "gzip-level9-mtime0-os255-noname-v1"
+        }
+      }
+    },
+    "source_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/synthetic_id"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "parent_release": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/synthetic_id"
+        }
+      ]
+    },
+    "component_revisions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalog_snapshot",
+        "dependency_graph",
+        "pricebook",
+        "ruleset"
+      ],
+      "properties": {
+        "catalog_snapshot": {
+          "$ref": "#/$defs/component"
+        },
+        "dependency_graph": {
+          "$ref": "#/$defs/component"
+        },
+        "pricebook": {
+          "$ref": "#/$defs/component"
+        },
+        "ruleset": {
+          "$ref": "#/$defs/component"
+        }
+      }
+    },
+    "schema_versions": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "included_decision_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/synthetic_id"
+      }
+    },
+    "excluded_candidate_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "revision",
+          "sha256",
+          "provenance",
+          "rights_projection_ref",
+          "notices"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/synthetic_id"
+          },
+          "revision": {
+            "$ref": "#/$defs/revision"
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "provenance": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/synthetic_id"
+            }
+          },
+          "rights_projection_ref": {
+            "$ref": "#/$defs/synthetic_id"
+          },
+          "notices": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "catalog.json",
+              "catalog.json.gz",
+              "index.json"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  },
+  "$defs": {
+    "synthetic_id": {
+      "type": "string",
+      "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,250}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/synthetic_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        }
+      }
+    }
+  }
+}
