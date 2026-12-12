@@ -212,8 +212,15 @@ def validate_inputs(payload: dict, config: dict) -> list[dict]:
             raise PublicationError(f"Later-phase prerequisite for {item['id']}")
     # A parent finishes only after its children, so a blocker edge to another
     # branch can close a wait loop through a parent.
-    assert_acyclic({i["id"]: i.get("blocked_by", []) + [c["id"] for c in items if c.get("parent_id") == i["id"]]
-                    for i in items}, "completion")
+    completion = {item["id"]: list(item.get("blocked_by", [])) for item in items}
+    for child in items:
+        parent = child.get("parent_id")
+        if parent is None:
+            continue
+        completion[parent].append(child["id"])
+        if by_id[parent]["project_fields"]["Status"] == "Done" and child["project_fields"]["Status"] != "Done":
+            raise PublicationError(f"{parent}: Done parent has incomplete child {child['id']}")
+    assert_acyclic(completion, "completion")
     return items
 
 
