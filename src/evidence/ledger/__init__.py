@@ -45,6 +45,9 @@ def _validator(name: str) -> Draft202012Validator:
 # Built once at import: load() never touches the file system.
 _OBSERVATION_VALIDATOR = _validator("observation.schema.json")
 _CLAIM_VALIDATOR = _validator("claim.schema.json")
+_RELEASE_ID_VALIDATOR = Draft202012Validator(
+    _CLAIM_VALIDATOR.schema["$defs"]["identifier"]
+)
 
 
 def _valid_time(value: str) -> bool:
@@ -111,7 +114,8 @@ class Ledger:
         self._release = {}
         for row in payload["release_fields"]:
             if (type(row) is not dict or set(row) != _RELEASE_KEYS
-                    or any(type(v) is not str for v in row.values())):
+                    or any(type(v) is not str for v in row.values())
+                    or not _RELEASE_ID_VALIDATOR.is_valid(row["release_id"])):
                 _fail("invalid synthetic release field")
             claim = self._claims.get(row["claim_id"])
             if claim is None:
