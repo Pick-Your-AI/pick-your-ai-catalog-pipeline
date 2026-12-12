@@ -367,7 +367,7 @@ class QueueAndSchemaTests(unittest.TestCase):
         validator = Draft202012Validator(schema)
         case, _ = new_case()
         prefix = U + "decision:"
-        decision_id = prefix + "a" * (160 - len(prefix))
+        decision_id = prefix + "a" * (159 - len(prefix))
         case = add(case, decision_id.removeprefix(prefix))
         document = decision_document(case, decision_id)
         self.assertTrue(validator.is_valid(document))
@@ -377,6 +377,20 @@ class QueueAndSchemaTests(unittest.TestCase):
             add(case, decision_id.removeprefix(prefix) + "a")
         self.assertFalse(validator.is_valid({**document, "decision_id": decision_id + "a"}))
         self.assertFalse(validator.is_valid({**document, "resolves": [decision_id + "a"]}))
+
+    @unittest.skipUnless((ROOT / "schemas/claim.schema.json").is_file(),
+                         "requires the merged claim ledger schema")
+    def test_ledger_trace_matches_merged_claim_schema(self):
+        schema = json.loads((ROOT / "schemas/claim.schema.json").read_text())
+        validator = Draft202012Validator({**schema["properties"]["review"], "$defs": schema["$defs"]})
+        case, _ = new_case()
+        prefix = U + "decision:"
+        suffix = "a" * (159 - len(prefix))
+        decision_id = prefix + suffix
+        case = add(case, suffix)
+        trace = ledger_review_trace(case, decision_id)
+        self.assertTrue(validator.is_valid(trace))
+        self.assertFalse(validator.is_valid({**trace, "receipt_id": decision_id + "a"}))
 
 
     def test_schema_patterns_refuse_a_trailing_newline(self):

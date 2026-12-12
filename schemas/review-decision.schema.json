@@ -10,7 +10,7 @@
     "schema_version": {"const": "0.1-draft"},
     "synthetic": {"const": true},
     "satisfies_real_gate": {"const": false},
-    "decision_id": {"$ref": "#/$defs/id", "maxLength": 160},
+    "decision_id": {"$ref": "#/$defs/id", "maxLength": 159},
     "candidate_id": {"$ref": "#/$defs/id"},
     "candidate_revision": {"type": "integer", "minimum": 1},
     "evidence_packet_sha256": {"$ref": "#/$defs/sha256"},
@@ -37,7 +37,7 @@
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,
-      "items": {"$ref": "#/$defs/id", "maxLength": 160}
+      "items": {"$ref": "#/$defs/id", "maxLength": 159}
     },
     "valid_for_current_revision": {"type": "boolean"}
   },

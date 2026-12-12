@@ -29,7 +29,7 @@ ACTOR_KINDS = ("human", "automation")
 MAX_FIELDS = 256
 MAX_DECISIONS = 512
 MAX_RESOLVES = 16
-MAX_DECISION_ID_LENGTH = 160  # claim ledger review receipt identifier limit
+MAX_DECISION_ID_LENGTH = 159  # claim ledger review receipt pattern limit
 _SYNTHETIC = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*\Z")
 _PATH = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,7}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -229,7 +229,7 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
         _fail("Too many decisions for one case")
     if (not _synthetic(decision_id, max_length=MAX_DECISION_ID_LENGTH)
             or any(d.decision_id == decision_id for d in case.decisions)):
-        _fail("Decision identity must be synthetic, unique and at most 160 characters")
+        _fail("Decision identity must be synthetic, unique and at most 159 characters")
     if reviewer.kind != "human":
         _fail("Automation cannot record a review decision")
     if reviewer.actor_id == case.author.actor_id:
