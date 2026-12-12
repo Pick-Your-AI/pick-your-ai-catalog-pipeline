@@ -13,6 +13,6 @@ acceptance. A role is a responsibility, not an appointment (see
 | Rights and withdrawal reconciliation before resume | Rights owner with independent reviewer | [gap] |
 | Consumer release-state confirmation | Receiving consumer owners | [gap] |
 
-Handoff is accepted only by a recorded receiving-owner decision after a real
-drill. None exists. This draft does not decide D-010 (runtime) or D-011 (signing
-custody).
+Handoff acceptance requires a recorded receiving-owner decision after an
+operator drill. The handoff receipt is [gap]. The runtime (D-010) and signing
+custody (D-011) decisions remain pending.

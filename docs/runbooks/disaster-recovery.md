@@ -1,10 +1,10 @@
 # Backup, restore and recovery (offline draft)
 
 Refs [CP-14.04, issue #71](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/71).
-This is a **partial, synthetic-only** draft. No backup exists, no restore drill
-has run, and no recovery point or recovery time objective is approved
-(`RPO = [gap]`, `RTO = [gap]`). The runtime (D-010) is awaiting decision, so this
-page names no storage product.
+This is a **partial, synthetic-only** draft. Backup and operator drill receipts
+are [gap]. Approved recovery objectives are [gap]
+(`RPO = [gap]`, `RTO = [gap]`). Storage selection depends on the pending runtime
+decision (D-010).
 
 ## Backup scope (T1.S1, requirement)
 
@@ -29,8 +29,12 @@ access control and retention are [gap] until a runtime and owners are accepted.
 `src/recovery/` has `verify_restore`, which compares fictional restored bytes
 with a manifest and reports `missing_object`, `hash_mismatch`,
 `dangling_reference`, `unexpected_object` and `withdrawn_item_restored`.
+`withdrawn_item_restored` also covers extra restored objects outside the manifest.
+A reference outside the manifest is a `dangling_reference`. A referenced object
+listed in the manifest but absent from the readback is a `missing_object`.
 `ready_to_resume` stays false unless there are no problems and rights and
-withdrawals are both reconciled (exactly `True`). Tests are in `tests/recovery/`.
+withdrawals are both reconciled (exactly `True`). Verify consumer release state
+separately before resuming publication. Tests are in `tests/recovery/`.
 They do not read storage, restore data or exercise credentials.
 
 ## Not done

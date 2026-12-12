@@ -48,13 +48,15 @@ def verify_restore(manifest, restored, withdrawn):
 
     manifest:  {"entries": [{"id", "sha256", "refs"}]}
     restored:  {id: bytes} as found after a restore
-    withdrawn: collection of ids that current decisions say must not be served
+    withdrawn: set, frozenset, tuple, or list of ids to withhold
     """
     entries = _check_manifest(manifest)
     if type(restored) is not dict or not all(_synthetic(k) and type(v) is bytes
                                               for k, v in restored.items()):
         raise RecoveryError("Restored set must map synthetic ids to bytes")
-    if not isinstance(withdrawn, (set, frozenset, tuple, list)) or not all(_synthetic(w) for w in withdrawn):
+    if type(withdrawn) not in (set, frozenset, tuple, list) or not all(
+        _synthetic(item_id) for item_id in withdrawn
+    ):
         raise RecoveryError("Withdrawn ids must be a collection of synthetic ids")
     problems = set()
     ids = {e["id"] for e in entries}
@@ -66,10 +68,10 @@ def verify_restore(manifest, restored, withdrawn):
             problems.add("hash_mismatch")
         if any(ref not in ids for ref in entry["refs"]):
             problems.add("dangling_reference")
-        if entry["id"] in withdrawn and entry["id"] in restored:
-            problems.add("withdrawn_item_restored")
     if set(restored) - ids:
         problems.add("unexpected_object")
+    if not restored.keys().isdisjoint(withdrawn):
+        problems.add("withdrawn_item_restored")
     return sorted(problems)
 
 

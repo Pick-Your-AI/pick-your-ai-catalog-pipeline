@@ -32,7 +32,30 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(verify_restore(manifest(), extra, set()), ["unexpected_object"])
 
     def test_withdrawn_item_found_in_restore_is_reported(self):
-        self.assertEqual(verify_restore(manifest(), dict(DATA), {B}), ["withdrawn_item_restored"])
+        for collection in (set, frozenset, tuple, list):
+            with self.subTest(collection=collection.__name__):
+                self.assertEqual(verify_restore(manifest(), dict(DATA), collection([B])),
+                                 ["withdrawn_item_restored"])
+
+    def test_unexpected_withdrawn_item_reports_both_problems(self):
+        extra = "urn:pya:synthetic:artifact:withdrawn-extra"
+        restored = {**DATA, extra: b"fictional extra bytes"}
+        problems = verify_restore(manifest(), restored, {extra})
+        self.assertEqual(problems, ["unexpected_object", "withdrawn_item_restored"])
+        self.assertFalse(ready_to_resume(problems, True, True))
+
+    def test_withdrawn_reference_keeps_resume_gate_closed(self):
+        complete = manifest()
+        without_target = {"entries": [complete["entries"][1]]}
+        for index, restored, expected in (
+            (complete, dict(DATA), "withdrawn_item_restored"),
+            (complete, {B: DATA[B]}, "missing_object"),
+            (without_target, {B: DATA[B]}, "dangling_reference"),
+        ):
+            with self.subTest(expected=expected):
+                problems = verify_restore(index, restored, {A})
+                self.assertEqual(problems, [expected])
+                self.assertFalse(ready_to_resume(problems, True, True))
 
     def test_malformed_input_is_rejected_without_echo(self):
         bad = manifest()
@@ -44,6 +67,8 @@ class VerifyTests(unittest.TestCase):
             with self.assertRaises(RecoveryError) as ctx:
                 verify_restore(*args)
             self.assertNotIn("SECRET", str(ctx.exception))
+            self.assertIsNone(ctx.exception.__cause__)
+            self.assertIsNone(ctx.exception.__context__)
 
 
 class ResumeGateTests(unittest.TestCase):
