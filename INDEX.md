@@ -9,6 +9,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Release schema](schemas/v0.1/release-manifest.schema.json) | Artifact digests, channel, approvals and publication eligibility. |
 | [Schema inventory](schemas/README.md) | Draft contract boundaries and validation entry points. |
 | [Evidence assessment](schemas/evidence-assessment.schema.json), [evidence grades](docs/evidence-grades.md) | Separate evidence class, confidence, review state and reproduction. |
+| [Provenance ledger](docs/provenance-ledger.md), [claim](schemas/claim.schema.json) and [observation](schemas/observation.schema.json) schemas | Synthetic draft: field claims traced to observations, digests and transformations. |
 | [Freshness](docs/freshness.md), [policy schema](schemas/freshness-policy.schema.json) | Pinned versus current claims, timestamp roles, source-specific intervals and rights holds. |
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
