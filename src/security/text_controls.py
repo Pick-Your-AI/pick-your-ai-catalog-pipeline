@@ -1,0 +1,55 @@
+"""Text-only display of untrusted source strings (CP-13.02 draft).
+
+Source text is never rendered as markup. This module gives one way to show it:
+reject text with hidden control characters, then escape it for an HTML text or
+attribute context. Scripts, event handlers, ``javascript:`` links, styles,
+templates and Markdown in the source stay inert characters on the page.
+
+This is not an HTML sanitizer and it keeps no "safe" subset of markup. A
+consumer that needs rich text needs a separate reviewed renderer (consumer UI
+work is out of scope in this repository). Errors use fixed text only.
+"""
+from __future__ import annotations
+
+import html
+import unicodedata
+
+DEFAULT_MAX_CHARS = 10_000
+
+# Bidirectional overrides and isolates can make shown text differ from the
+# stored text (Trojan Source, CVE-2021-42574).
+_BIDI_CONTROLS = frozenset(
+    "؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
+
+
+class UnsafeTextError(ValueError):
+    """Source text is refused for display. ``code`` is fixed; no input is echoed."""
+
+    def __init__(self, code: str):
+        super().__init__("Text refused: " + code)
+        self.code = code
+
+
+def check_display_text(value, *, max_chars: int = DEFAULT_MAX_CHARS) -> str:
+    """Return ``value`` escaped for an HTML text or quoted attribute context.
+
+    Refuse non-text, empty or too-long text, NUL and other control characters
+    except tab and newline, bidirectional controls, unassigned and private-use
+    code points and lone surrogates. The source value is not changed in storage;
+    only the returned display form is escaped.
+    """
+    if type(max_chars) is not int or max_chars < 1:
+        raise ValueError("max_chars must be a positive integer")
+    if type(value) is not str:
+        raise UnsafeTextError("not_text")
+    if not 0 < len(value) <= max_chars:
+        raise UnsafeTextError("length")
+    for char in value:
+        if char in "\t\n":
+            continue
+        if char in _BIDI_CONTROLS:
+            raise UnsafeTextError("bidi_control")
+        category = unicodedata.category(char)
+        if category in ("Cc", "Cs", "Co", "Cn"):
+            raise UnsafeTextError("control_or_unassigned")
+    return html.escape(value, quote=True)
