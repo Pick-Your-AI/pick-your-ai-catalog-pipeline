@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pya:catalog:domain-onboarding-draft:0.1",
+  "title": "Synthetic domain onboarding packet (draft, non-authoritative)",
+  "$comment": "Wire shape only. A valid packet admits no domain, grants no source right and proves no review. Unknown stays unknown; null is never zero.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["synthetic", "packet_id", "domain_id", "research_repository", "schema_mapping",
+               "rights_assessment", "source_feasibility", "exclusions", "expected_volume",
+               "review_cost", "maintenance_plan", "entry_gates", "admission_state", "coverage_claim"],
+  "properties": {
+    "synthetic": {"const": true},
+    "packet_id": {"$ref": "#/$defs/id"},
+    "domain_id": {"enum": ["model", "offering", "hardware", "runtime", "dataset", "benchmark", "application",
+                            "agent_tool", "paper", "organization", "use_case", "trust", "cost_energy", "learning"]},
+    "research_repository": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "url", "treated_as_authority"],
+      "properties": {
+        "status": {"enum": ["established_and_accepted", "proposed_not_established", "unknown"]},
+        "url": {"type": ["string", "null"], "maxLength": 512, "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/-]*$(?![\\s\\S])"},
+        "treated_as_authority": {"type": "boolean"}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "established_and_accepted"}}},
+         "then": {"properties": {"url": {"type": "string"}}}, "else": {"properties": {"url": {"type": "null"}, "treated_as_authority": {"const": false}}}}
+      ]
+    },
+    "schema_mapping": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["field", "scope", "handoff_ref", "full_text_copy"],
+        "properties": {
+          "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$(?![\\s\\S])"},
+          "scope": {"type": "string", "minLength": 1, "maxLength": 200},
+          "handoff_ref": {"type": ["string", "null"], "maxLength": 512},
+          "full_text_copy": {"const": false}
+        }
+      }
+    },
+    "rights_assessment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["retrieval", "research", "display", "redistribution", "rights_decision_ref"],
+      "properties": {
+        "retrieval": {"$ref": "#/$defs/use"},
+        "research": {"$ref": "#/$defs/use"},
+        "display": {"$ref": "#/$defs/use"},
+        "redistribution": {"$ref": "#/$defs/use"},
+        "rights_decision_ref": {"type": ["string", "null"], "maxLength": 512}
+      },
+      "if": {"anyOf": [{"properties": {"retrieval": {"const": "allowed_by_accepted_decision"}}},
+                       {"properties": {"research": {"const": "allowed_by_accepted_decision"}}},
+                       {"properties": {"display": {"const": "allowed_by_accepted_decision"}}},
+                       {"properties": {"redistribution": {"const": "allowed_by_accepted_decision"}}}]},
+      "then": {"properties": {"rights_decision_ref": {"type": "string"}}}
+    },
+    "source_feasibility": {"enum": ["unknown", "not_feasible", "feasible_with_conditions"]},
+    "exclusions": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+    "expected_volume": {"$ref": "#/$defs/measure"},
+    "review_cost": {"$ref": "#/$defs/measure"},
+    "maintenance_plan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["owner_status", "accepted_assignee", "source_budget", "review_budget"],
+      "properties": {
+        "owner_status": {"enum": ["unassigned", "accepted"]},
+        "accepted_assignee": {"type": ["string", "null"], "maxLength": 64},
+        "source_budget": {"$ref": "#/$defs/measure"},
+        "review_budget": {"$ref": "#/$defs/measure"}
+      },
+      "allOf": [
+        {"if": {"properties": {"owner_status": {"const": "accepted"}}},
+         "then": {"properties": {"accepted_assignee": {"type": "string", "minLength": 1}}},
+         "else": {"properties": {"accepted_assignee": {"type": "null"}}}}
+      ]
+    },
+    "entry_gates": {
+      "type": "object", "additionalProperties": false,
+      "required": ["synthetic_conformance", "eligible_sample", "consumer_receiving"],
+      "properties": {
+        "synthetic_conformance": {"$ref": "#/$defs/gate"},
+        "eligible_sample": {"$ref": "#/$defs/gate"},
+        "consumer_receiving": {"$ref": "#/$defs/gate"}
+      }
+    },
+    "admission_state": {"enum": ["draft", "blocked"]},
+    "coverage_claim": {"const": "no_exhaustiveness_claim"}
+  },
+  "$defs": {
+    "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
+    "use": {"enum": ["unknown", "denied", "allowed_by_accepted_decision"]},
+    "measure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "unknown_reason"],
+      "properties": {
+        "value": {"type": ["integer", "null"], "minimum": 0},
+        "unknown_reason": {"type": ["string", "null"], "maxLength": 200}
+      },
+      "allOf": [
+        {"if": {"properties": {"value": {"type": "null"}}},
+         "then": {"properties": {"unknown_reason": {"type": "string", "minLength": 1}}},
+         "else": {"properties": {"unknown_reason": {"type": "null"}}}}
+      ]
+    },
+    "gate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "evidence_ref"],
+      "properties": {
+        "status": {"enum": ["not_started", "unknown", "failed", "passed"]},
+        "evidence_ref": {"type": ["string", "null"], "maxLength": 512}
+      },
+      "if": {"properties": {"status": {"const": "passed"}}},
+      "then": {"properties": {"evidence_ref": {"type": "string", "minLength": 1}}}
+    }
+  }
+}
