@@ -20,6 +20,7 @@ Rules kept here:
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 import re
 from typing import Any, Callable, Mapping
@@ -89,7 +90,8 @@ class WithdrawalLedger:
 
     def add(self, field_ids: frozenset, reason: str) -> None:
         for field in field_ids:
-            self._fields.setdefault(field, reason)
+            if reason == "legally_restricted" or field not in self._fields:
+                self._fields[field] = reason
 
     def withdrawn(self, field_id: str) -> bool:
         return field_id in self._fields
@@ -104,6 +106,7 @@ class ReleaseHistory:
     def __init__(self) -> None:
         self._releases: dict[str, dict] = {}
         self._current: dict[str, str] = {}
+        self._max_sequence: dict[str, int] = {}
         self._audit: list[dict] = []
 
     # -- reading
@@ -117,12 +120,12 @@ class ReleaseHistory:
         return self._current.get(channel)
 
     def audit(self) -> list[dict]:
-        return [dict(entry) for entry in self._audit]
+        return copy.deepcopy(self._audit)
 
     def _log(self, action: str, **details: Any) -> dict:
         entry = dict(details, action=action, audit_seq=len(self._audit) + 1, synthetic=True)
         self._audit.append(entry)
-        return entry
+        return copy.deepcopy(entry)
 
     # -- changes
     def promote(self, release_id: str, channel: str, sequence: int, payload_sha256: str,
@@ -140,11 +143,12 @@ class ReleaseHistory:
             raise LifecycleError("expected a bounded list of distinct field identifiers")
         if any(ledger.withdrawn(f) for f in field_ids):
             raise LifecycleError("a withdrawn field cannot return in a new release")
+        if sequence <= self._max_sequence.get(channel, 0):
+            raise LifecycleError("sequence must increase")
         prior = self._current.get(channel)
         if prior is not None:
-            if sequence <= self._releases[prior]["sequence"]:
-                raise LifecycleError("sequence must increase")
             self._releases[prior]["state"] = "superseded"
+        self._max_sequence[channel] = sequence
         self._releases[release_id] = {"release_id": release_id, "channel": channel,
                                       "sequence": sequence, "state": "current",
                                       "payload_sha256": payload_sha256,
@@ -173,14 +177,17 @@ class ReleaseHistory:
         record = self._releases.get(release_id)
         if record is None:
             raise LifecycleError("unknown release")
-        if record["state"] in ("withdrawn", "legally_restricted") and state == "faulty":
+        if record["state"] == "legally_restricted" and state != "legally_restricted":
+            raise LifecycleError("a stronger state cannot be lowered")
+        if record["state"] == "withdrawn" and state == "faulty":
             raise LifecycleError("a stronger state cannot be lowered")
         fields = record["field_ids"]
         field_level = field_ids is not None
         if field_level:
             if state == "faulty":
                 raise LifecycleError("only withdrawal can apply to a field subset")
-            if type(field_ids) is not list or not field_ids or not set(field_ids) <= fields:
+            if type(field_ids) is not list or not field_ids \
+                    or len(set(field_ids)) != len(field_ids) or not set(field_ids) <= fields:
                 raise LifecycleError("fields must belong to the release")
             fields = frozenset(field_ids)
         was_current = self._current.get(record["channel"]) == release_id
@@ -221,9 +228,11 @@ class ReleaseHistory:
             self._current[channel] = record["release_id"]
             self._log("rolled_back", channel=channel, release_id=record["release_id"], skipped=skipped,
                       consumer_acknowledgement={"duty": "required", "status": "pending", "acknowledged_by": []})
-            return {"outcome": "rolled_back", "release_id": record["release_id"], "skipped": skipped}
+            return {"outcome": "rolled_back", "release_id": record["release_id"],
+                    "skipped": copy.deepcopy(skipped)}
         self._log("rollback_no_eligible_release", channel=channel, skipped=skipped)
-        return {"outcome": "no_eligible_release", "release_id": None, "skipped": skipped}
+        return {"outcome": "no_eligible_release", "release_id": None,
+                "skipped": copy.deepcopy(skipped)}
 
     @staticmethod
     def _ineligible(record: Mapping, gates: Gates, ledger: WithdrawalLedger) -> str | None:

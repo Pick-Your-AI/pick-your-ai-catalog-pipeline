@@ -72,6 +72,9 @@ class StateTests(unittest.TestCase):
         history.mark(rid(2), "withdrawn", "Source terms changed", ledger)
         with self.assertRaises(LifecycleError):
             history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        history.mark(rid(1), "legally_restricted", "Legal hold received", ledger)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(1), "withdrawn", "Source terms changed", ledger)
         for args in (("superseded", "A valid reason text"), ("faulty", "short")):
             with self.assertRaises(LifecycleError):
                 history.mark(rid(1), *args, ledger)
@@ -79,6 +82,40 @@ class StateTests(unittest.TestCase):
             history.mark(rid(9), "faulty", "A valid reason text", ledger)
         with self.assertRaises(LifecycleError):
             history.mark(rid(1), "withdrawn", "A valid reason text", ledger, field_ids=[fid(99)])
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(1), "withdrawn", "A valid reason text", ledger, field_ids=[fid(1), fid(1)])
+
+    def test_sequence_must_increase_across_clear_and_rollback(self):
+        history, ledger = build(3)
+        history.mark(rid(3), "faulty", "Corrupted publication found", ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(4), CH, 3, digest(4), [fid(1)], ledger)
+        self.assertEqual(history.rollback(CH, gates(), ledger)["release_id"], rid(2))
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(4), CH, 3, digest(4), [fid(1)], ledger)
+        history.promote(rid(4), CH, 4, digest(4), [fid(1)], ledger)
+        self.assertEqual(history.current(CH), rid(4))
+
+    def test_ledger_upgrades_withdrawn_to_legally_restricted(self):
+        ledger = WithdrawalLedger()
+        ledger.add(frozenset({fid(1)}), "withdrawn")
+        ledger.add(frozenset({fid(1)}), "legally_restricted")
+        self.assertEqual(ledger.reason(fid(1)), "legally_restricted")
+        ledger.add(frozenset({fid(1)}), "withdrawn")
+        self.assertEqual(ledger.reason(fid(1)), "legally_restricted")
+
+    def test_audit_outputs_are_isolated_from_caller_mutation(self):
+        history, ledger = build(2)
+        entry = history.mark(rid(2), "faulty", "Corrupted publication found", ledger)
+        entry["affected_channels"].append("urn:pya:synthetic:channel:tampered")
+        entry["consumer_acknowledgement"]["status"] = "acknowledged"
+        rb = history.rollback(CH, gates(), ledger)
+        rb["skipped"].append({"release_id": rid(99), "reason": "tampered"})
+        snapshot = history.audit()
+        snapshot[-1]["skipped"].clear()
+        self.assertEqual(history.audit()[-2]["affected_channels"], [CH])
+        self.assertEqual(history.audit()[-2]["consumer_acknowledgement"]["status"], "pending")
+        self.assertEqual(len(history.audit()[-1]["skipped"]), 1)
 
     def test_bad_promotions_fail(self):
         history, ledger = build(1)
