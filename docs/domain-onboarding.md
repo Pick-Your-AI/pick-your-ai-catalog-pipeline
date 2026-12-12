@@ -19,7 +19,7 @@ accepted, so the issue stays open.
 | Schema mapping | One or more entries: a field, its scope and a handoff reference. `full_text_copy` must be false. Add only fields an accepted handoff needs. |
 | Rights assessment | Retrieval, research, display and redistribution are separate. Each is `unknown`, `denied` or `allowed_by_accepted_decision`. An allowed use needs a decision reference. |
 | Feasibility, exclusions, volume, review cost | Volume and cost are an integer or an explicit unknown with a reason. Null is not zero. |
-| Maintenance plan | An accepted owner needs a named assignee. Unassigned stays unassigned. Source and review budgets are measures. |
+| Maintenance plan | An accepted owner needs a single-line name of up to 64 characters. Spaces are allowed between words. Control characters and surrounding whitespace are rejected. Unassigned stays unassigned. Source and review budgets are measures. |
 | Entry gates | Synthetic conformance, eligible sample and consumer receiving. A `passed` gate needs an evidence reference. |
 | Admission | Only `draft` or `blocked`. The packet cannot say a domain is admitted. |
 | Coverage claim | Fixed to `no_exhaustiveness_claim`. |

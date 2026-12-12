@@ -63,18 +63,28 @@ class DomainOnboardingTest(unittest.TestCase):
             doc["research_repository"]["url"] = url
             self.assertNotEqual(errors(doc), [], status)
 
-    def test_ids_url_and_field_refuse_a_line_break(self):
-        url = "https://example.invalid/org/repo"
-        established = mutate(["research_repository", "status"], "established_and_accepted")
-        established["research_repository"]["url"] = url
-        self.assertEqual(errors(established), [])
-        for end in ("\n", "\r\n", "\r"):
-            bad_url = deepcopy(established)
-            bad_url["research_repository"]["url"] = url + end
-            for doc in (mutate(["packet_id"], PACKET["packet_id"] + end),
-                        mutate(["schema_mapping", 0, "field"], "dataset.split_names" + end),
-                        bad_url):
-                self.assertNotEqual(errors(doc), [], repr(end))
+    def test_whole_values_and_length_limits(self):
+        doc = mutate(["research_repository", "status"], "established_and_accepted")
+        repo = doc["research_repository"]
+        repo["url"] = "https://example.invalid/org/repo"
+        owner = doc["maintenance_plan"]
+        owner.update(owner_status="accepted", accepted_assignee="Synthetic Reviewer")
+        self.assertEqual(errors(doc), [])
+        for obj, key, limit in ((doc, "packet_id", 256), (repo, "url", 512),
+                                (doc["schema_mapping"][0], "field", 64),
+                                (owner, "accepted_assignee", 64)):
+            value = obj[key]
+            boundary = value.ljust(limit, "a")
+            obj[key] = boundary
+            self.assertEqual(errors(doc), [], key)
+            for invalid in ("", "   ", boundary + "a", " " + value, value + " ",
+                            value + "\n", value + "\r\n", value + "\r",
+                            value + "\u2028", value + "\u2029", value + "\tmore",
+                            value + "\nmore", value + "\x00"):
+                with self.subTest(key=key, invalid=invalid):
+                    obj[key] = invalid
+                    self.assertFalse(VALIDATOR.is_valid(doc))
+            obj[key] = value
 
     def test_unknown_measures_need_a_reason_and_are_not_zero(self):
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": None, "unknown_reason": None})), [])

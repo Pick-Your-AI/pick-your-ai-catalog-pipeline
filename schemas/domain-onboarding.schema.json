@@ -64,7 +64,11 @@
       "required": ["owner_status", "accepted_assignee", "source_budget", "review_budget"],
       "properties": {
         "owner_status": {"enum": ["unassigned", "accepted"]},
-        "accepted_assignee": {"type": ["string", "null"], "maxLength": 64},
+        "accepted_assignee": {
+          "type": ["string", "null"], "maxLength": 64,
+          "pattern": "^\\S+(?: +\\S+)*$(?![\\s\\S])",
+          "not": {"type": "string", "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"}
+        },
         "source_budget": {"$ref": "#/$defs/measure"},
         "review_budget": {"$ref": "#/$defs/measure"}
       },
