@@ -32,11 +32,13 @@ summed as distinct ecosystem entities.
 A canonical row declares its greatest simulated stage. Its historical prefix runs
 from candidate through normalized, reviewed, eligible and published. These are
 fixture stages, never actual approvals or release receipts. Active reviewed-or-later
-rows cannot declare missing mandatory fields. Active eligible/published rows require
-fixture permission and a non-unknown evidence class, without converting either into
-real clearance. Excluded rows can retain the greatest historical stage even when
-current rights, evidence or mandatory fields have changed; they cannot contribute
-to current progress beyond candidate. A current received-fixture flag requires an
+rows require all mandatory fields and a known fixture review state. For the
+simulated `published` stage, `source_checked` meets the fixture review-state
+requirement. Freshness, including `stale_fixture`, is informational for simulated
+stage counts. Active eligible/published rows also require fixture permission and a
+non-unknown evidence class. Excluded rows retain their greatest historical stage
+after changes to rights, evidence, review state or mandatory fields and count only
+toward the current candidate stage. A current received-fixture flag requires an
 active published-fixture row.
 
 Reports retain historical stage counts separately from current simulated counts.

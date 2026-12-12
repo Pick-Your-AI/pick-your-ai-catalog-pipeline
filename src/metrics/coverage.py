@@ -103,7 +103,8 @@ def report(payload):
             reached = STAGES.index(row['stage'])
             # Stage is historical; current admission gates apply only to active rows.
             active_row = row['exclusion'] == 'active'
-            if active_row and reached >= 2 and row['missing_fields']:
+            if active_row and reached >= 2 and (
+                    row['missing_fields'] or row['review_state'] == 'unknown'):
                 raise CoverageError('incomplete_review')
             if active_row and reached >= 3 and (row['rights'] != 'permit_fixture'
                                                 or row['evidence_class'] == 'unknown'):

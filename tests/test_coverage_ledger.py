@@ -138,6 +138,36 @@ class CoverageTests(unittest.TestCase):
         a = root(stage='reviewed'); a['missing_fields'] = ['identity']; self.rejects(ledger([a]))
         a = root(); a['stage'] = 'accepted'; self.rejects(ledger([a]))
 
+    def test_active_reviewed_stages_require_known_fixture_review_state(self):
+        for stage in ('reviewed', 'eligible', 'published'):
+            for freshness in ('unknown', 'stale_fixture'):
+                with self.subTest(stage=stage, freshness=freshness):
+                    row = dict(root(stage=stage), review_state='unknown', freshness=freshness)
+                    with self.assertRaises(CoverageError) as caught:
+                        report(wire(ledger([row])))
+                    self.assertEqual(str(caught.exception), 'incomplete_review')
+                    self.assertIsNone(caught.exception.__context__)
+
+    def test_unknown_fixture_review_state_is_allowed_before_review(self):
+        for stage in ('candidate', 'normalized'):
+            with self.subTest(stage=stage):
+                row = dict(root(stage=stage), review_state='unknown')
+                unit = bucket(ledger([row]))
+                self.assertEqual(unit['simulated_stage_counts'][stage], 1)
+                self.assertEqual(unit['simulated_stage_counts']['reviewed'], 0)
+                self.assertEqual(unit['quality']['review_state'], {'unknown': 1})
+
+    def test_stale_fixture_freshness_is_reported_separately_from_progress(self):
+        row = dict(root(stage='published'), freshness='stale_fixture')
+        data = ledger([row])
+        data['domains'][0]['denominators']['entity'] = dict(
+            state='bounded_fixture', count=1, evidence_ref=sid('basis'))
+        unit = bucket(data)
+        self.assertEqual(unit['quality']['review_state'], {'source_checked': 1})
+        self.assertEqual(unit['quality']['freshness'], {'stale_fixture': 1})
+        self.assertEqual(unit['published_fixture_ratio'],
+                         dict(state='exact_fixture_ratio', numerator=1, denominator=1))
+
     def test_grade_and_source_check_histograms_are_independent(self):
         grades = ('Primary documentation', 'Vendor claim', 'Independent measurement', 'Estimate')
         states = ('unknown', 'source_checked', 'reviewed', 'independently_reproduced')
