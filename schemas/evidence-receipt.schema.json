@@ -21,7 +21,10 @@
           "properties": {
             "status": {"enum": ["retained", "expired", "unavailable", "not_retained"]},
             "allowed_until": {"$ref": "#/$defs/date"},
-            "redaction_required": {"type": "boolean"}
+            "redaction_required": {
+              "type": "boolean",
+              "description": "Withhold this artifact's hash and size from the public projection."
+            }
           }
         }
       }

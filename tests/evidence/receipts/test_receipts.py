@@ -171,6 +171,16 @@ class PublicProjectionTests(unittest.TestCase):
         public = next(a for a in p["artifacts"] if a["visibility"] == "public_reference")
         self.assertEqual(public["sha256"], sha(PUBLIC))
 
+    def test_redaction_flag_withholds_hash_and_size_for_other_visibilities(self):
+        for visibility in ("public_reference", "transformation_receipt"):
+            with self.subTest(visibility=visibility):
+                receipt = make_receipt()
+                flagged = next(a for a in receipt["artifacts"] if a["visibility"] == visibility)
+                flagged["retention"]["redaction_required"] = True
+                projection = public_projection(receipt)
+                projected = next(a for a in projection["artifacts"] if a["visibility"] == visibility)
+                self.assertEqual(set(projected), {"artifact_id", "visibility", "retention_status"})
+
     def test_projection_has_commit_observations_and_path_but_no_content(self):
         p = public_projection(make_receipt())
         text = json.dumps(p)

@@ -14,7 +14,7 @@ Each artifact in a receipt has one visibility: `public_reference`, `protected` o
 
 ## Public projection
 
-`public_projection(receipt)` keeps the research commit, observation IDs, access path and IDs. For a protected artifact it leaves out the hash and size, because a hash of a small or guessable input can reveal it. Neither result type includes content.
+`public_projection(receipt)` keeps the research commit, observation IDs, access path and IDs. It withholds the hash and size for protected artifacts and for any artifact marked `redaction_required`. The hash of a small or guessable input can reveal it. Both result types omit content.
 
 ## Access path
 

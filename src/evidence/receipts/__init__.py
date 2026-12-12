@@ -5,8 +5,9 @@ so free text, URLs, credentials and previews cannot be carried at all.
 A receipt names the research commit, artifact hashes, observation IDs and the
 access path. It never holds restricted content. This module verifies the exact
 bytes of artifacts that are supplied, marks missing or expired evidence as
-such, and builds a public projection that leaves out protected hashes. It does
-not fetch, store, authenticate custody or grant any right. The access path
+such, and builds a public projection that withholds hashes for protected
+artifacts and those marked for redaction. It does not fetch, store,
+authenticate custody or grant any right. The access path
 "unknown" is the fail-closed default: a pointer or mirror choice (decision
 D-012) is not made here. Error text is fixed and never contains submitted data.
 """
@@ -82,8 +83,8 @@ def verify_receipt(receipt: dict, supplied: dict, as_of: str) -> dict:
 def public_projection(receipt: dict) -> dict:
     """Audit view with no restricted detail.
 
-    Protected artifacts show only their opaque ID, visibility and retention
-    status. Their hash and size are left out, because a hash of a small or
+    Protected artifacts and artifacts marked for redaction show only their
+    opaque ID, visibility and retention status. The hash of a small or
     guessable input can reveal it. Observation IDs and the access path stay.
     """
     validate_receipt(receipt)
@@ -91,7 +92,7 @@ def public_projection(receipt: dict) -> dict:
     for a in receipt["artifacts"]:
         item = {"artifact_id": a["artifact_id"], "visibility": a["visibility"],
                 "retention_status": a["retention"]["status"]}
-        if a["visibility"] != "protected":
+        if a["visibility"] != "protected" and not a["retention"]["redaction_required"]:
             item.update(sha256=a["sha256"], size_bytes=a["size_bytes"])
         artifacts.append(item)
     return {"synthetic": True, "publication_eligible": False, "receipt_id": receipt["receipt_id"],
