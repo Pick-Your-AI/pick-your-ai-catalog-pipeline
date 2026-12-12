@@ -12,6 +12,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Freshness](docs/freshness.md), [policy schema](schemas/freshness-policy.schema.json) | Pinned versus current claims, timestamp roles, source-specific intervals and rights holds. |
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
+| [Artifact delivery](docs/artifact-delivery.md), [delivery index schema](schemas/delivery-index.schema.json) | Exact-version index, hash and range checks; no pointer or mirror. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
 | [Architecture](docs/ARCHITECTURE.md), [research handoffs](docs/RESEARCH_HANDOFFS.md) | Authority boundaries, claims, rights and consumer acceptance. |
 | [Deployment decision packet](docs/deployment-decision-packet.md) | CP-01.04 workload, trust boundaries, options and prerequisites; D-010 and D-015 stay awaiting decision. |
