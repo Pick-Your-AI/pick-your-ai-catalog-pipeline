@@ -10,9 +10,11 @@
 python -m src.pilots.qualification tests/pilots/synthetic-candidate.json
 ```
 
-The command uses the repository decision register. It has no source-use, review or receiving check wired in, so those gates report `unknown`. The exit code is 0 only when every gate is met. While D-009 is awaiting decision, every candidate exits with code 1.
+The command uses the repository decision register. With the bundled fixture it exits with code 1 and reports `not_qualified`. `selection_decision` is `unmet` while D-009 awaits a decision. `field_rights` and `review` are `unknown` because the CLI has no checks wired in. `consumer_acceptance` is `unmet` with `artifact_unidentified` because the fixture has no artifact digest. A candidate with a digest and no receiving check gets `unknown` for that gate.
 
 From code, call `qualify(candidate, decision_register=..., rights_check=..., review_check=..., consumer_check=...)`.
+
+The [synthetic rehearsal tests](../../tests/pilots/test_pilot_qualification.py) exercise `model_offering` and `non_model` with an in-memory selection and injected checks. The passing outcome for both slots is `synthetic_rehearsal_gates_met`.
 
 ## Candidate record
 
@@ -43,7 +45,7 @@ Operations use the names of the draft source-use registry: `retrieve`, `store`, 
 | `review` | The injected review check returns `("accepted", review_ref)` for this exact revision. | Independent reviewer (CP-08) |
 | `consumer_acceptance` | The injected receiving check accepts this exact artifact digest with a receipt reference. | Receiving consumer |
 
-A missing check is `unknown`. `unknown` is never `met`. A check that raises an error is `unmet`. Reason codes are fixed text with indexes such as `field[0]:source_not_pinned`. They never repeat caller text.
+A gate whose inputs are present and whose check is missing reports `unknown`. A check that raises an error reports `unmet`. Reason codes use fixed text with indexes such as `field[0]:source_not_pinned` and exclude caller text.
 
 For a non-synthetic candidate, any `urn:pya:synthetic:` value in the decision record, a permit reference, a review reference or a receipt reference keeps the gate unmet. A register marked `"synthetic": true` never satisfies a non-synthetic candidate.
 
@@ -58,8 +60,8 @@ For a non-synthetic candidate, any `urn:pya:synthetic:` value in the decision re
 
 ## Limits and gaps
 
-- [gap] The register has no defined status value for a newly accepted decision. The checklist accepts only the exact value `Accepted` and fails closed on any other value.
-- [gap] The register has no field that names the selected pilot candidates. This checklist proposes `selected_pilots` (a list of `candidate_id`, `revision`, `slot`) on the accepted D-009 record. The decision owner must accept or replace that shape when D-009 is recorded.
+- The [decision register schema](../../schemas/planning/decision-register.schema.json) includes `Accepted`. The checklist requires that exact status on D-009, plus the approver and scope evidence listed above.
+- [gap] The schema does not define a field for selected pilot candidates. This checklist proposes `selected_pilots` (a list of `candidate_id`, `revision`, `slot`) on the accepted D-009 record. The decision owner must accept or replace that shape when D-009 is recorded.
 - Approver and evidence values are not authenticated. Real identity and authority are CP-08.02 and CP-13.01.
 - The checklist does not fetch sources, check that a locator resolves, or verify a digest against bytes.
 - It does not check evidence grades, freshness, price semantics or notices. Notices from a permit are carried by CP-03.03.
