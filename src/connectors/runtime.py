@@ -41,7 +41,7 @@ _ITEM_KEYS = frozenset({"subject", "field_path", "value"})
 _SUBJECT = re.compile(r"urn:pya:[a-z0-9][a-z0-9:._-]{0,199}")
 _REASON = re.compile(r"[A-Za-z0-9_:\[\].-]{1,120}")
 _RUN_ID = re.compile(r"urn:pya:synthetic:run:[a-z0-9][a-z0-9:._-]{0,199}")
-_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _PATH_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
 _QUERY_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*")
 REDACTED = "[redacted]"

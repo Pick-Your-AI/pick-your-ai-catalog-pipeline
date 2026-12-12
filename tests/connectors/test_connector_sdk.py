@@ -637,8 +637,14 @@ except ImportError:  # pragma: no cover - depends on merge order
 @unittest.skipIf(source_use is None, "src.policy.source_use (CP-03.01, PR #135) is not on this branch")
 class SourceUseIntegrationTests(unittest.TestCase):
     def test_empty_registry_denies_retrieval(self):
-        registry = {"schema_version": "source-use-decision-draft-0.1.0", "synthetic": True,
-                    "decisions": [], "standing_exclusions": []}
+        registry = {
+            "schema_version": "catalog-pipeline-source-use-registry-draft-0.1.0",
+            "registry_id": "urn:pya:synthetic:registry:empty-test",
+            "synthetic": True,
+            "decisions": [],
+            "standing_exclusions": [],
+        }
+        self.assertEqual(source_use.registry_errors(registry), [])
         transport = FakeTransport(two_pages())
         result = run(transport=transport,
                      rights=lambda request: source_use.evaluate(registry, request))
