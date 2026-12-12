@@ -34,7 +34,7 @@
         "type": "object", "additionalProperties": false, "required": ["state", "reason", "attempt", "at"],
         "properties": {
           "state": {"enum": ["ready", "retry", "done", "dead", "cancelled", "refused"]},
-          "reason": {"enum": ["admitted", "accepted", "terminal", "operator_cancelled", "missing_decision", "scope_mismatch", "field_mismatch", "permission_not_unconditional", "decision_inactive", "invalid_policy_envelope", "request_changed", "decision_changed", "decision_revision_conflict", "quota_exhausted", "completion_conflict", "observation_conflict", "timeout", "unavailable", "rate_limited", "attempts_exhausted", "parse_failed", "validation_failed"]},
+          "reason": {"enum": ["admitted", "accepted", "terminal", "operator_cancelled", "missing_decision", "scope_mismatch", "field_mismatch", "permission_not_unconditional", "decision_inactive", "invalid_policy_envelope", "request_changed", "decision_changed", "decision_binding_conflict", "decision_revision_conflict", "quota_exhausted", "completion_conflict", "observation_conflict", "timeout", "unavailable", "rate_limited", "attempts_exhausted", "parse_failed", "validation_failed"]},
           "attempt": {"type": "integer", "minimum": 0, "maximum": 8},
           "at": {"type": "integer", "description": "Synthetic caller clock, epoch microseconds; not an authenticated timestamp."}
         }

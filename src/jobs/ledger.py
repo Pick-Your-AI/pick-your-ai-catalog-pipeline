@@ -93,6 +93,12 @@ def _policy(request, decision, now):
     raise JobError("invalid_policy_envelope")
 
 
+def _matches_request(job, request, request_digest):
+    return (job["request_digest"] == request_digest
+            and job["source_id"] == request["source_id"]
+            and job["request_id"] == request["id"])
+
+
 RETRYABLE = frozenset({"timeout", "unavailable", "rate_limited"})
 PERMANENT = frozenset({"parse_failed", "validation_failed"})
 
@@ -400,7 +406,8 @@ class JobLedger:
             instant = self._clock(now)
             old = self._db.execute("SELECT * FROM jobs WHERE run_id=? AND request_id=?", (run_id, request["id"])).fetchone()
             if old:
-                if old["id"] != job_id or old["decision_digest"] != decision_digest:
+                if (old["id"] != job_id or old["decision_digest"] != decision_digest
+                        or not _matches_request(old, request, request_digest)):
                     raise JobError("identity_conflict")
                 self._db.execute("UPDATE meta SET clock=?", (instant,))
                 if result["status"] != "simulated_permit":
@@ -409,6 +416,8 @@ class JobLedger:
                     elif old["state"] == "done":
                         self._receipt(old, "refused", result["reason"])
                 return job_id
+            if self._db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone() is not None:
+                raise JobError("identity_conflict")
             if self._db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] >= 100:
                 raise JobError("job_capacity")
             if self._db.execute("SELECT 1 FROM sources WHERE id=?", (request["source_id"],)).fetchone() is None:
@@ -437,7 +446,7 @@ class JobLedger:
             result = _policy(request, decision, now)
         except JobError:
             return "invalid_policy_envelope"
-        if _digest(request) != job["request_digest"]:
+        if not _matches_request(job, request, _digest(request)):
             return "request_changed"
         if result["status"] != "simulated_permit":
             return result["reason"]

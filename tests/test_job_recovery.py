@@ -158,6 +158,10 @@ class ExistingJobRecoveryTests(unittest.TestCase):
                 self.assertEqual(self.path.read_bytes(), damaged)
 
     def test_supplied_decision_cannot_reset_usage_with_a_contradictory_persisted_key(self):
+        from jsonschema import Draft202012Validator
+
+        schema = json.loads((ROOT / "schemas/ingestion-run.schema.json").read_text())
+        validator = Draft202012Validator(schema)
         self.decision["max_simulated_calls"] = 1
         for outcome in ("accepted", "unavailable"):
             for column, value in (("id", "urn:pya:synthetic:decision:changed"), ("revision", 2)):
@@ -171,9 +175,60 @@ class ExistingJobRecoveryTests(unittest.TestCase):
                         result = ledger.attempt(job, self.request, self.decision, now=LATER)
                         self.assertEqual(result["reason"], "decision_binding_conflict")
                         self.assertEqual(result["state"], "refused" if outcome == "accepted" else "dead")
-                        self.assertEqual(ledger.snapshot(job)["attempts"], before["attempts"])
+                        after = ledger.snapshot(job)
+                        validator.validate(after)
+                        self.assertEqual(after["attempts"], before["attempts"])
                         self.assertEqual(ledger._db.execute("SELECT used FROM sources").fetchone()[0], 1)
                         self.assertEqual(ledger._db.execute("SELECT COUNT(*),SUM(used) FROM decisions").fetchone()[:], (1, 1))
+                    with closing(JobLedger.open_existing(self.path, self.budgets)) as ledger:
+                        self.assertEqual(ledger.snapshot(job), after)
+
+    def test_reopened_jobs_refuse_inconsistent_retained_request_identity(self):
+        other_source = "urn:pya:synthetic:source:other"
+        other_request = "urn:pya:synthetic:request:other"
+        self.budgets[other_source] = 100
+        cases = (("source_id", other_source, False), ("request_id", other_request, False),
+                 ("request_id", other_request, True))
+        for field, value, completed in cases:
+            with self.subTest(field=field, completed=completed):
+                path = Path(self.temp.name) / f"{field}-{completed}.sqlite"
+                with closing(JobLedger(path, self.budgets)) as ledger:
+                    job = ledger.admit(RUN, self.request, self.decision, "parser-v1", now=NOW)
+                    if completed:
+                        ledger.attempt(job, self.request, self.decision, now=NOW,
+                                       checkpoint="urn:pya:synthetic:cursor:recovery",
+                                       observations=[{"id": "urn:pya:synthetic:observation:recovery",
+                                                      "digest": "a" * 64}])
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute(f"UPDATE jobs SET {field}=? WHERE id=?", (value, job))
+
+                ledger_bytes = path.read_bytes()
+                with closing(JobLedger.open_existing(path, self.budgets)) as ledger:
+                    with self.assertRaisesRegex(JobError, "^identity_conflict$") as caught:
+                        ledger.admit(RUN, self.request, self.decision, "parser-v1", now=LATER)
+                    self.assertIsNone(caught.exception.__cause__)
+                    self.assertIsNone(caught.exception.__context__)
+                    self.assertEqual(path.read_bytes(), ledger_bytes)
+
+                    before = ledger.snapshot(job)
+                    sources = ledger._db.execute("SELECT id,used FROM sources ORDER BY id").fetchall()
+                    decisions = ledger._db.execute("SELECT id,revision,used FROM decisions").fetchall()
+                    with patch.object(ledger, "_next", side_effect=AssertionError("unexpected scheduling")):
+                        result = ledger.attempt(job, self.request, self.decision, now=LATER)
+                    state = "refused" if completed else "dead"
+                    self.assertEqual((result["state"], result["reason"]), (state, "request_changed"))
+                    after = ledger.snapshot(job)
+                    self.assertEqual(after["state"], "done" if completed else "dead")
+                    self.assertEqual(after["receipts"][:-1], before["receipts"])
+                    last = after["receipts"][-1]
+                    self.assertEqual((last["state"], last["reason"], last["attempt"]),
+                                     (state, "request_changed", before["attempts"]))
+                    for key in ("attempts", "checkpoint", "observations"):
+                        self.assertEqual(after[key], before[key])
+                    self.assertEqual(ledger._db.execute("SELECT id,used FROM sources ORDER BY id").fetchall(), sources)
+                    self.assertEqual(ledger._db.execute("SELECT id,revision,used FROM decisions").fetchall(), decisions)
+                with closing(JobLedger.open_existing(path, self.budgets)) as ledger:
+                    self.assertEqual(ledger.snapshot(job), after)
 
     def test_fairness_order_must_match_charged_receipt_order(self):
         other_request = {**self.request, "source_id": "urn:pya:synthetic:source:other"}

@@ -23,6 +23,8 @@ A digest proves identity only; none of these outputs establishes real rights.
    exact request and parser identities. A repeated run/request ID with different
    bytes, parser or decision is refused. Missing/denied valid policy creates a
    retained dead letter. Malformed API input raises a fixed `JobError`.
+   An inconsistent retained request binding raises `identity_conflict` before
+   changing the ledger clock or recording a receipt.
    An identical admission is a new call-time policy evaluation and advances the
    durable clock, including after reopen. As an explicit consistency rule, a
    newly evaluated refusal also dead-letters an existing `ready` or `retry` job;
@@ -34,8 +36,11 @@ A digest proves identity only; none of these outputs establishes real rights.
    permitted duplicate does not append another admission receipt or reset work.
 3. `next_ready(now=...)` returns the oldest ready job from the least recently
    served eligible source. `attempt(job_id, request, current_decision, now=...)`
-   rechecks current rights and the original decision digest under a write
-   transaction. Supply the current synthetic decision again after reopen; an old
+   rechecks current rights, the original decision digest and the retained request
+   digest and IDs under a write transaction. A request mismatch on pending or
+   completed work records `request_changed` before scheduling, charging or
+   accepting a replay.
+   Supply the current synthetic decision again after reopen; an old
    stored grant cannot authorize replay. Changed, missing, malformed, expired,
    conditional or revoked decisions refuse further processing. The caller is
    responsible for obtaining current policy; there is no authority lookup here.
