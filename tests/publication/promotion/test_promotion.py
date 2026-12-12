@@ -151,6 +151,21 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual((retry["outcome"], retry["reason"]), ("refused", "obsolete_sequence"))
         self.assertEqual(store.current(CHANNEL)["candidate_id"], "urn:pya:synthetic:candidate:two")
 
+    def test_retry_checks_exact_manifest_bytes_before_reporting_already_current(self):
+        store = SyntheticMemoryStore()
+        parts = candidate("one", 1)
+        packet, manifest, _, bodies = parts
+        self.assertEqual(run(store, parts)["outcome"], "promoted")
+        prior = store.current(CHANNEL)
+
+        reformatted = json.dumps(json.loads(manifest), indent=2).encode()
+        retry = (packet, reformatted, toy_sign(reformatted), bodies)
+        result = run(store, retry)
+        self.assertEqual((result["outcome"], result["reason"]), ("refused", "manifest_hash_mismatch"))
+        self.assertEqual(store.current(CHANNEL), prior)
+        self.assertFalse(store.has_object(sha(reformatted)))
+        self.assertEqual(run(store, parts)["outcome"], "already_current")
+
     def test_revoked_candidate_cannot_be_promoted_or_retried(self):
         store = SyntheticMemoryStore()
         parts = candidate("one", 1)

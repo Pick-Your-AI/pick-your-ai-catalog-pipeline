@@ -4,7 +4,7 @@ Status: proposal. Everything here is synthetic. It is a rehearsal of the order o
 
 ## Order of steps
 
-1. Check the promotion packet. The requester cannot be an approver. Revoked candidates are refused. A retry of the current candidate returns `already_current`. An older sequence is refused.
+1. Check the promotion packet. The requester cannot be an approver. Revoked candidates are refused. A retry of the current candidate returns `already_current` only when the supplied manifest bytes match the current digest. A mismatch returns `manifest_hash_mismatch`. An older sequence is refused.
 2. Check the expected current release. If it differs from the real one, refuse with `stale_pointer`.
 3. Check the manifest hash and verify the signature. This is before any upload.
 4. Check that the objects match the manifest exactly (names, sizes and hashes).

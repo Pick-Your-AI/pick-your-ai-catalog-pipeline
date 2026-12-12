@@ -215,6 +215,9 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
         return _refuse("candidate_revoked", packet)
     if current is not None and current["candidate_id"] == candidate \
             and current["manifest_sha256"] == packet["manifest_sha256"]:
+        # The packet can still name the current digest after a manifest is reserialized.
+        if _sha256(manifest) != current["manifest_sha256"]:
+            return _refuse("manifest_hash_mismatch", packet)
         return {"outcome": "already_current", "reason": None, "channel": channel,
                 "candidate_id": candidate, "synthetic": True}
     if current is not None and packet["sequence"] <= current["sequence"]:
