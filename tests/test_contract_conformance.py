@@ -54,6 +54,7 @@ class ContractConformanceTests(unittest.TestCase):
         self.root = Path(temporary.name)
         shutil.copytree(ROOT / "examples", self.root / "examples")
         shutil.copytree(ROOT / "schemas/v0.1", self.root / "schemas/v0.1")
+        shutil.copy2(ROOT / "schemas/research-handoff.schema.json", self.root / "schemas")
         self.record = self.read("synthetic-model.json")
         self.record_schema = MODULE.read_json(
             ROOT / "schemas/v0.1/catalog-record.schema.json")

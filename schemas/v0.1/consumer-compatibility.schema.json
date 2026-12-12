@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/v0.1/consumer-compatibility.schema.json",
+  "title": "Synthetic consumer compatibility matrix proposal draft 0.1",
+  "description": "Offline rehearsal for CP-12.04 only. It never records receiving acceptance, all-client support, source permission or production readiness.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "id": {"$ref": "#/$defs/synthetic_id"},
+    "publication_channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {"const": "awaiting_decision"},
+        "decision_ref": {"const": "D-012"}
+      },
+      "required": ["status", "decision_ref"]
+    },
+    "releases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "release_id": {"$ref": "#/$defs/synthetic_id"},
+          "contract_version": {"$ref": "#/$defs/version"},
+          "fields": {"$ref": "#/$defs/field_list"},
+          "mandatory_fields": {"$ref": "#/$defs/field_list"},
+          "enum_values": {"$ref": "#/$defs/enum_map"}
+        },
+        "required": ["release_id", "contract_version", "fields", "mandatory_fields", "enum_values"]
+      }
+    },
+    "consumers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "consumer": {"enum": ["website", "apple", "android"]},
+          "consumer_version": {"$ref": "#/$defs/version"},
+          "accepted_contract_versions": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/version"},
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+          },
+          "readable_fields": {"$ref": "#/$defs/field_list"},
+          "required_fields": {"$ref": "#/$defs/field_list"},
+          "known_enum_values": {"$ref": "#/$defs/enum_map"},
+          "receiving_evidence": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "release_id": {"$ref": "#/$defs/synthetic_id"},
+                "kind": {"const": "synthetic_rehearsal"},
+                "receipt_ref": {"$ref": "#/$defs/synthetic_id"}
+              },
+              "required": ["release_id", "kind", "receipt_ref"]
+            }
+          },
+          "receiving_acceptance": {"const": "unknown"},
+          "acceptance_unknown_reason": {"type": "string", "minLength": 1, "maxLength": 2048}
+        },
+        "required": [
+          "consumer",
+          "consumer_version",
+          "accepted_contract_versions",
+          "readable_fields",
+          "required_fields",
+          "known_enum_values",
+          "receiving_evidence",
+          "receiving_acceptance",
+          "acceptance_unknown_reason"
+        ]
+      }
+    },
+    "unsupported_paths": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "consumer": {"enum": ["website", "apple", "android"]},
+          "path": {"$ref": "#/$defs/field"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 2048},
+          "owner_decision": {"const": "unknown"}
+        },
+        "required": ["consumer", "path", "reason", "owner_decision"]
+      }
+    }
+  },
+  "required": ["schema_version", "synthetic", "id", "publication_channel", "releases", "consumers", "unsupported_paths"],
+  "$defs": {
+    "synthetic_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*(?![\\s\\S])", "maxLength": 256},
+    "version": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*(?![\\s\\S])", "maxLength": 64},
+    "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*(?![\\s\\S])", "maxLength": 128},
+    "token": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?![\\s\\S])", "maxLength": 64},
+    "field_list": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/field"},
+      "maxItems": 128,
+      "uniqueItems": true
+    },
+    "enum_map": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/field"},
+      "additionalProperties": {
+        "type": "array",
+        "items": {"$ref": "#/$defs/token"},
+        "minItems": 1,
+        "maxItems": 64,
+        "uniqueItems": true
+      }
+    }
+  }
+}
