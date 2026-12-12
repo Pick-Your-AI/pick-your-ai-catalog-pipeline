@@ -111,12 +111,18 @@ class SyntheticMemoryStore:
             return candidate_id in self._revoked
 
     def compare_and_set(self, channel: str, expected: dict | None, new: dict) -> bool:
-        """Switch the pointer only if it still equals `expected`."""
+        """Switch the pointer only if it still equals `expected` and is not revoked."""
+        return self.promote_pointer(channel, expected, new) == "promoted"
+
+    def promote_pointer(self, channel: str, expected: dict | None, new: dict) -> str:
+        """Atomically switch the channel pointer unless revoked or stale."""
         with self._lock:
+            if new["candidate_id"] in self._revoked:
+                return "candidate_revoked"
             if self._pointers.get(channel) != expected:
-                return False
+                return "stale_pointer"
             self._pointers[channel] = dict(new)
-            return True
+            return "promoted"
 
 
 def _identifier(value: Any) -> str:
@@ -243,11 +249,12 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
         store.put_object(signature_digest, signature)
     except StoreError:
         return _refuse("upload_failed", packet)
-    # 5. One conditional switch. A lost race changes nothing.
+    # 5. One conditional switch. A lost race or concurrent revocation changes nothing.
     pointer = {"candidate_id": candidate, "sequence": packet["sequence"],
                "manifest_sha256": packet["manifest_sha256"], "signature_sha256": signature_digest}
-    if not store.compare_and_set(channel, current, pointer):
-        return _refuse("stale_pointer", packet)
+    outcome = store.promote_pointer(channel, current, pointer)
+    if outcome != "promoted":
+        return _refuse(outcome, packet)
     return {"outcome": "promoted", "reason": None, "channel": channel,
             "candidate_id": candidate, "synthetic": True}
 

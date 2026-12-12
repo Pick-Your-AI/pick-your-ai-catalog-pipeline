@@ -158,6 +158,29 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual(run(store, parts)["reason"], "candidate_revoked")
         self.assertIsNone(store.current(CHANNEL))
 
+    def test_revocation_during_upload_preserves_prior_release(self):
+        class RevokeDuringUploadStore(SyntheticMemoryStore):
+            def __init__(self, target_candidate):
+                super().__init__()
+                self.target_candidate = target_candidate
+                self.revoked_mid_upload = False
+
+            def put_object(self, digest, body):
+                super().put_object(digest, body)
+                if not self.revoked_mid_upload:
+                    self.revoked_mid_upload = True
+                    self.mark_revoked(self.target_candidate)
+
+        one = candidate("one", 1)
+        two = candidate("two", 2, expected={"candidate_id": one[0]["candidate_id"], "sequence": 1})
+        store = RevokeDuringUploadStore(two[0]["candidate_id"])
+        store.revoked_mid_upload = True  # allow candidate one upload
+        self.assertEqual(run(store, one)["outcome"], "promoted")
+        store.revoked_mid_upload = False
+        result = run(store, two)
+        self.assertEqual((result["outcome"], result["reason"]), ("refused", "candidate_revoked"))
+        self.assertEqual(read_current(store, CHANNEL, toy_verify)["candidate_id"], one[0]["candidate_id"])
+
     def test_rights_and_approvers_are_checked_at_promotion_time(self):
         seen = []
         store = SyntheticMemoryStore()
