@@ -15,6 +15,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
 | [Consumer compatibility](docs/support-policy.md), [matrix schema](schemas/v0.1/consumer-compatibility.schema.json) | Synthetic CP-12.04 draft: per-client compatibility outcomes; all-client support is always denied. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
+| [Review workflow](docs/review-workflow.md), [review decision schema](schemas/review-decision.schema.json) | Draft synthetic review states, scoped decisions and stale-approval rules; not a real review gate. |
 | [Architecture](docs/ARCHITECTURE.md), [research handoffs](docs/RESEARCH_HANDOFFS.md) | Authority boundaries, claims, rights and consumer acceptance. |
 | [Deployment decision packet](docs/deployment-decision-packet.md) | CP-01.04 workload, trust boundaries, options and prerequisites; D-010 and D-015 stay awaiting decision. |
 | [Backlog](planning/project-backlog.json), [decisions](planning/decision-register.json), [coverage](planning/coverage-matrix.json), [release baseline](planning/release-manifest.json) | Stable local scope and decisions. Live issue state and ownership require GitHub readback. |
