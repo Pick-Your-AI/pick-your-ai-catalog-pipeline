@@ -1,8 +1,11 @@
 """Tests for the synthetic CP-09.04 comparison eligibility draft."""
 import copy
+from decimal import localcontext
 import unittest
 
-from src.measurements.comparability import ComparabilityError, compare, rank_set
+from jsonschema import Draft202012Validator
+
+from src.measurements.comparability import ComparabilityError, _schema, compare, rank_set
 
 
 def m(name, low, high, **over):
@@ -38,6 +41,16 @@ class CompareTests(unittest.TestCase):
         b = m("b", "50", "60", direction="lower_is_better")
         self.assertEqual(compare(a, b, "urn:pya:synthetic:cmp:2")["relation"], "second_better")
 
+    def test_lower_is_better_preserves_exact_decimal_endpoints(self):
+        first = "100000000000000000.000000000000000001"
+        second = "100000000000000000.000000000000000002"
+        a = m("a", first, first, direction="lower_is_better")
+        b = m("b", second, second, direction="lower_is_better")
+        with localcontext() as context:
+            context.prec = 6
+            result = compare(a, b, "urn:pya:synthetic:cmp:20")
+        self.assertEqual((result["verdict"], result["relation"]), ("compatible", "first_better"))
+
     def test_overlap_is_a_tie_not_an_order(self):
         result = compare(m("a", "100", "110"), m("b", "105", "120"), "urn:pya:synthetic:cmp:3")
         self.assertEqual((result["verdict"], result["relation"]), ("compatible", "indistinguishable"))
@@ -67,6 +80,14 @@ class CompareTests(unittest.TestCase):
             result = compare(m("a", "100", "110"), m("b", "50", "60", **{field: value}), "urn:pya:synthetic:cmp:5")
             self.assertEqual(result["verdict"], "insufficient_evidence", field)
             self.assertIn(reason, result["reasons"])
+
+    def test_differing_dataset_still_reported_with_missing_version(self):
+        a = m("a", "100", "110")
+        b = m("b", "50", "60", dataset_id="urn:pya:synthetic:dataset:two", dataset_version=None)
+        result = compare(a, b, "urn:pya:synthetic:cmp:21")
+        self.assertEqual(result["verdict"], "incompatible")
+        self.assertEqual(result["relation"], "not_assessed")
+        self.assertEqual(result["reasons"], ["dataset:differs", "dataset:unknown"])
 
     def test_absent_benchmark_is_not_a_negative_result(self):
         result = compare(m("a", "100", "110"), absent("b"), "urn:pya:synthetic:cmp:6")
@@ -106,12 +127,35 @@ class CompareTests(unittest.TestCase):
                              {"evidence_label": None, "review": None, "state": None, "low": None, "high": None,
                               "confidence_level": None, "excluded_configurations": None})
 
+    def test_withheld_schema_only_admits_source_use_reasons(self):
+        result = compare(m("a", "100", "110", display_use="denied"),
+                         m("b", "50", "60", display_use="unknown"), "urn:pya:synthetic:cmp:22")
+        self.assertEqual(result["reasons"], ["source_use:denied", "source_use:unknown"])
+        result["reasons"].append("hardware:unknown")
+        self.assertFalse(Draft202012Validator(_schema()).is_valid(result))
+
     def test_statistical_conditions(self):
         result = compare(m("a", "100", "110", n_runs=1), m("b", "50", "60"), "urn:pya:synthetic:cmp:7")
         self.assertEqual(result["verdict"], "insufficient_evidence")
         self.assertIn("statistic:insufficient_runs", result["reasons"])
         result = compare(m("a", "100", "110", confidence_level=None), m("b", "50", "60"), "urn:pya:synthetic:cmp:8")
         self.assertIn("statistic:no_confidence_level", result["reasons"])
+
+    def test_confidence_levels_compare_by_exact_value(self):
+        a = m("a", "100", "110", confidence_level="0.95")
+        b = m("b", "50", "60", confidence_level="0.950")
+        result = compare(a, b, "urn:pya:synthetic:cmp:23")
+        self.assertEqual((result["verdict"], result["relation"]), ("compatible", "first_better"))
+        self.assertEqual([subject["confidence_level"] for subject in result["subjects"]], ["0.95", "0.950"])
+
+    def test_confidence_level_must_be_a_fraction_between_zero_and_one(self):
+        for level in ("0", "0.000", "1", "1.0", "101"):
+            with (
+                self.subTest(level=level),
+                self.assertRaisesRegex(ComparabilityError, "^invalid synthetic measurement$"),
+            ):
+                compare(m("a", "100", "110", confidence_level=level),
+                        m("b", "50", "60", confidence_level=level), "urn:pya:synthetic:cmp:24")
 
     def test_source_use_unknown_or_denied_withholds_values(self):
         for state in ("unknown", "denied"):

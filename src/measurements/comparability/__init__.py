@@ -25,7 +25,7 @@ from jsonschema import Draft202012Validator
 ELIGIBILITY_VERSION = "comparison-eligibility-draft-0.1.0"
 _SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "comparison-eligibility.schema.json"
 _MAX_SET = 50
-# dimension name -> measurement fields that must be present and equal
+# Each field must be present and equal for its dimension to qualify.
 _DIMENSIONS = {
     "task": ("task_id",),
     "dataset": ("dataset_id", "dataset_version"),
@@ -33,6 +33,7 @@ _DIMENSIONS = {
     "precision": ("precision",),
     "workload": ("workload_id",),
     "metric": ("metric_id",),
+    "direction": ("direction",),
 }
 _PRECEDENCE = ("withheld", "incompatible", "insufficient_evidence")
 
@@ -84,15 +85,12 @@ def _reasons(a: Mapping, b: Mapping) -> dict[str, set]:
         # it is compared, so it cannot make the pair incompatible.
         return found
     for name, fields in _DIMENSIONS.items():
-        values = [tuple(item[f] for f in fields) for item in (a, b)]
-        if any(not all(_known(v) for v in tup) for tup in values):
-            found["insufficient_evidence"].add(name + ":unknown")
-        elif values[0] != values[1]:
-            found["incompatible"].add(name + ":differs")
-    if not _known(a["direction"]) or not _known(b["direction"]):
-        found["insufficient_evidence"].add("direction:unknown")
-    elif a["direction"] != b["direction"]:
-        found["incompatible"].add("direction:differs")
+        for field in fields:
+            first, second = a[field], b[field]
+            if not _known(first) or not _known(second):
+                found["insufficient_evidence"].add(name + ":unknown")
+            elif first != second:
+                found["incompatible"].add(name + ":differs")
     if a["evidence_label"] != b["evidence_label"]:
         found["incompatible"].add("evidence_label:differs")
     for item in (a, b):
@@ -100,8 +98,9 @@ def _reasons(a: Mapping, b: Mapping) -> dict[str, set]:
             found["insufficient_evidence"].add("statistic:insufficient_runs")
         if item["confidence_level"] is None:
             found["insufficient_evidence"].add("statistic:no_confidence_level")
-    if a["confidence_level"] is not None and b["confidence_level"] is not None \
-            and a["confidence_level"] != b["confidence_level"]:
+    a_confidence, b_confidence = a["confidence_level"], b["confidence_level"]
+    if (a_confidence is not None and b_confidence is not None
+            and Decimal(a_confidence) != Decimal(b_confidence)):
         found["incompatible"].add("statistic:differs")
     return found
 
@@ -123,12 +122,11 @@ def _subject(item: Mapping, withheld: bool) -> dict:
 def _relation(a: Mapping, b: Mapping) -> str:
     a_low, a_high, b_low, b_high = (Decimal(a["low"]), Decimal(a["high"]),
                                     Decimal(b["low"]), Decimal(b["high"]))
-    if a["direction"] == "lower_is_better":
-        a_low, a_high, b_low, b_high = -a_high, -a_low, -b_high, -b_low
+    lower_is_better = a["direction"] == "lower_is_better"
     if a_low > b_high:
-        return "first_better"
+        return "second_better" if lower_is_better else "first_better"
     if b_low > a_high:
-        return "second_better"
+        return "first_better" if lower_is_better else "second_better"
     return "indistinguishable"
 
 
