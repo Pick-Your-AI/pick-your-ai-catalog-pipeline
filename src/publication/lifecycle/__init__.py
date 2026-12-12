@@ -186,10 +186,12 @@ class ReleaseHistory:
         if field_level:
             if state == "faulty":
                 raise LifecycleError("only withdrawal can apply to a field subset")
-            if type(field_ids) is not list or not field_ids \
-                    or len(set(field_ids)) != len(field_ids) or not set(field_ids) <= fields:
-                raise LifecycleError("fields must belong to the release")
-            fields = frozenset(field_ids)
+            if type(field_ids) is not list or not 1 <= len(field_ids) <= 10_000:
+                raise LifecycleError("expected a bounded list of field identifiers")
+            selected = frozenset(_identifier(field_id) for field_id in field_ids)
+            if len(selected) != len(field_ids) or not selected <= fields:
+                raise LifecycleError("fields must belong to the release and be distinct")
+            fields = selected
         was_current = self._current.get(record["channel"]) == release_id
         if not field_level:
             if was_current:
