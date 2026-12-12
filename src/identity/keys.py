@@ -71,8 +71,9 @@ def _text(value) -> bool:
     if value != value.strip() or any(ord(c) < 32 or 0x7F <= ord(c) <= 0x9F for c in value):
         return False
     try:
+        value.encode("utf-8", errors="strict")
         return unicodedata.is_normalized("NFC", value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, UnicodeEncodeError):
         return False
 
 
@@ -162,11 +163,13 @@ def validate_identity(record) -> list[str]:
     if type(stable_id) is not str or not _SYNTHETIC_ID.fullmatch(stable_id):
         errors.append("id_format")
     errors.extend(_key_errors(record["entity_kind"], record["identity_key"]))
-    if type(record["identity_key"]) is dict and stable_id in record["identity_key"].values():
+    if type(stable_id) is str and type(record["identity_key"]) is dict \
+            and stable_id in record["identity_key"].values():
         errors.append("self_reference")
     errors.extend(_label_errors(record["labels"], stable_id))
     lifecycle = record["lifecycle"]
-    if type(lifecycle) is not dict or set(lifecycle) != {"state"} or lifecycle["state"] not in _LIFECYCLE_STATES:
+    if type(lifecycle) is not dict or set(lifecycle) != {"state"} \
+            or type(lifecycle["state"]) is not str or lifecycle["state"] not in _LIFECYCLE_STATES:
         errors.append("lifecycle")
     return errors
 

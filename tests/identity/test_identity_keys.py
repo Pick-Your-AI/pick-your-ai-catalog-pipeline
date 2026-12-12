@@ -123,9 +123,21 @@ class PinnedReleaseTests(unittest.TestCase):
                 self.assertEqual(validate_identity(release(version)), ["unpinned_version"])
 
     def test_malformed_versions_are_rejected_without_cleanup(self):
-        for version in ["", " 1.0", "1.0 ", "1.0\n", "1. 0", 1, None]:
+        for version in ["", " 1.0", "1.0 ", "1.0\n", "1. 0", 1, None, "\ud800"]:
             with self.subTest(version=version):
                 self.assertEqual(validate_identity(release(version)), ["component_type"])
+
+    def test_unhashable_lifecycle_state_and_non_str_id_return_codes_without_crashing(self):
+        for bad_state in ([], {}, None, 1):
+            with self.subTest(bad_state=bad_state):
+                record = release("1.0.0")
+                record["lifecycle"] = {"state": bad_state}
+                self.assertEqual(validate_identity(record), ["lifecycle"])
+                self.assertEqual(check_registry([record]), [(0, "lifecycle")])
+        bad_id = release("1.0.0")
+        bad_id["id"] = None
+        bad_id["identity_key"] = {"family_id": None, "version": "1.0.0"}
+        self.assertNotIn("self_reference", validate_identity(bad_id))
 
     def test_exact_versions_are_accepted(self):
         for version in ["1.0.0", "2026-06-01", "v2", "1.0.0-rc.1", "20260601T000000Z"]:
