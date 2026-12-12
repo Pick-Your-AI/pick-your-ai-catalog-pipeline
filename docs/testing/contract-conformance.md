@@ -21,6 +21,7 @@ they fetch no source, call no provider and publish no artifact.
 | Bootstrap identity | Every example document rejects missing/false synthetic labeling or an unqualified record identity. |
 | Synthetic release boundary | Fictional approvals, signature text and publication eligibility cannot qualify a synthetic release. |
 | Packet references | Wrong artifact revisions, missing/duplicate artifact entries and unpinned rights decisions produce explicit diagnostics. Duplicate claim identities and paths fail. |
+| CI workflow text | `tests/test_workflows.py` reads the workflow files only. It checks that `validate.yml` has read-only permissions, runs the four deterministic checks, pins actions to commit IDs, has no secrets or live-retrieval tools, and that every workflow declares permissions. It does not run a workflow or read live GitHub settings. |
 
 The domain cases check the common claim envelope. Their field names and fictional
 values do not establish domain-specific semantic rules, measured capabilities,
