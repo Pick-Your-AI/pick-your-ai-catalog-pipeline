@@ -15,10 +15,10 @@ Each fact names provider, route (product, model or endpoint), region, currency, 
 - **Exact money.** Prices and quantities are decimal strings with at most 18 integer and 18 fraction digits. Floats, exponents, signs and separators are rejected. Arithmetic uses an exact decimal context. A result that is not exact (for example 1/3) is `unknown`, because no invoice rounding policy is accepted.
 - **Published text is kept.** The canonical price per meter unit is `unit_price / unit_quantity`, returned beside the published strings and the factor. A per-1K row and a per-1M row stay different facts.
 - **Interval.** The month basis is explicit: `per_month_30_day`, `per_month_730_hour` and `per_calendar_month` are different bases. No conversion between them is done.
-- **Price type.** `list`, `discounted`, `promotional`, `contract`, `estimate`. A discounted or promotional fact must reference its matching list fact. Rate selection uses list rates unless the request asks for another type.
+- **Price type.** `list`, `discounted`, `promotional`, `contract`, `estimate`. A discounted or promotional fact must reference a list fact for the same provider, route, region, currency, billable meter and charging interval. The promotion can have its own conditions and published quantity factor. Rate selection uses list rates unless the request asks for another type.
 - **Conditions.** Time-of-day window (UTC hours), volume tier, prompt-length band. Volume tiers with `tier_basis: all_units` apply the tier rate to the whole quantity. `marginal` tiers are recorded but not priced. Any `unparsed` condition blocks automatic selection.
-- **Billing rules.** Rounding increment, minimum billable quantity and included allowance are each `evidenced` or `not_evidenced`. `not_evidenced` means unknown, not "none".
-- **Evidence and rights are separate.** `evidence.claim_id` is a CP-06.01 ledger claim (draft PR #132; not merged, so this draft checks only the reference format). `evidence.evidence_class` uses the research grades. Confidence is not stored here. `source_use_decision_ref` is a separate CP-03.01 decision reference or `null`; `null` keeps rights `unknown`. No reference grants a right.
+- **Billing rules.** Rounding increments, minimum billable quantities and included allowances can be `evidenced` or `not_evidenced`. An allowance can also be `evidenced_none` when the evidence explicitly states there is no included allowance.
+- **Evidence and rights are separate.** `evidence.claim_id` is a CP-06.01 ledger claim. [PR #132](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/132) added the synthetic ledger. This pricing draft checks the reference format only. `evidence.evidence_class` uses the research grades. Confidence is not stored here. `source_use_decision_ref` is a separate CP-03.01 decision reference or `null`; `null` keeps rights `unknown`. No reference grants a right.
 
 ## Rate selection
 
@@ -39,10 +39,10 @@ Validity dates and the time window are checked first, so an expired fact does no
 
 `quote(facts, request)` takes every meter the build requires (for example tokens, storage, egress and retries) and the requested quantity for each.
 
-- Requested usage becomes billable usage: the rounding increment first, then the minimum (research #39: "Billing increments and minima apply before pricing").
-- A meter with no rate or no quantity is `unknown`, with `amount: null`. **A missing price is never zero.**
-- `complete_cost_claim` is `true` only when every required meter has a known rate, a known quantity, an exact amount and evidenced rounding and minimum, and no allowance is waiting to be applied. Allowances apply once per scope across components, so one line does not apply them.
-- When the claim is not complete, `total` is `null`. `known_subtotal` gives the sum of the known lines with `partial: true`. `unknown_meters` and `qualified_meters` list what is missing.
+- For this synthetic draft, round requested usage up to the increment, then use the greater of that result and the minimum for positive usage. Research #39 applies both rules before pricing under the vendor’s actual billing scope.
+- A meter with no rate, no quantity or an unknown charging interval is `unknown`, with `amount: null`. **A missing price is never zero.**
+- `complete_cost_claim` is `true` only when every required meter has a known rate, charging interval and quantity, an exact amount and evidenced rounding and minimum, and the evidence explicitly establishes that no allowance applies. An unknown allowance qualifies the line. An evidenced allowance qualifies the line until it can be applied once across all components in its scope.
+- When the claim is not complete, `total` is `null`. `known_subtotal` gives the sum of the known lines with `partial: true`. The subtotal is before any allowance that has yet to be determined or applied. `unknown_meters` and `qualified_meters` list what is missing.
 - If the sum of the exact line amounts is itself not exact, `quote` fails closed with a fixed-text `PriceFactError`. It does not return a rounded or partial total.
 - `quote` passes `price_types` from the request to the rate selection for each meter. Without it, only list rates are used.
 - Every quote is `synthetic: true`, `publication_eligible: false`, `rights_cleared: false`. No currency conversion is done.

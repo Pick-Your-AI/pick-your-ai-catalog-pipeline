@@ -142,6 +142,7 @@
           ]
         },
         "included_allowance": {
+          "description": "An allowance can be evidenced, explicitly absent per the evidence, or not evidenced.",
           "oneOf": [
             {
               "type": "object",
@@ -152,6 +153,12 @@
                 "quantity": {"$ref": "#/$defs/positive_decimal"},
                 "scope": {"enum": ["account", "billing_account", "project", "route", "unknown"]}
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state"],
+              "properties": {"state": {"const": "evidenced_none"}}
             },
             {"$ref": "#/$defs/not_evidenced"}
           ]

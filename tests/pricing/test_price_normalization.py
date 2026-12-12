@@ -17,7 +17,7 @@ NOT_EVIDENCED = {"state": "not_evidenced"}
 EXACT_RULES = {
     "rounding": {"state": "evidenced", "increment": "1", "direction": "up"},
     "minimum_billable_quantity": {"state": "evidenced", "quantity": "1"},
-    "included_allowance": NOT_EVIDENCED,
+    "included_allowance": {"state": "evidenced_none"},
 }
 
 
@@ -156,6 +156,14 @@ class LoadTests(unittest.TestCase):
             load_price_facts([discount])
         with self.assertRaises(PriceFactError):
             load_price_facts([output_fact("a"), discount])
+        for key, value in (
+            ("provider_id", "urn:pya:synthetic:provider:beta"),
+            ("region", "region-b"),
+            ("interval", "per_month_730_hour"),
+            ("meter", {**discount["meter"], "billable_class": "cached_input_tokens"}),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(PriceFactError, "matching list rate"):
+                load_price_facts([fact("a", **{key: value}), discount])
         with self.assertRaises(PriceFactError):
             load_price_facts([fact("a", base_price_fact_ref="urn:pya:synthetic:price:x")])
 
@@ -342,6 +350,18 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(result["known_subtotal"], {"amount": "6.2", "partial": True})
         self.assertEqual(result["rights_status"], "unknown")
 
+    def test_unknown_billing_interval_blocks_complete_claim(self):
+        storage = storage_fact()
+        storage["interval"] = "unknown"
+        facts = load_price_facts([*self.facts[:2], storage])
+        result = quote(facts, self.quote_request())
+        self.assertFalse(result["complete_cost_claim"])
+        self.assertIsNone(result["total"])
+        self.assertEqual(result["unknown_meters"], ["storage_gib_month"])
+        self.assertEqual(result["lines"][-1]["reason"], "interval_unknown")
+        self.assertIsNone(result["lines"][-1]["amount"])
+        self.assertEqual(result["known_subtotal"], {"amount": "5", "partial": True})
+
     def test_unknown_retry_quantity_blocks_complete_claim(self):
         facts = load_price_facts([fact("in"), fact(
             "retry", meter={"meter_id": "retry_requests", "billable_class": "requests",
@@ -363,7 +383,7 @@ class QuoteTests(unittest.TestCase):
     def test_rounding_and_minimum_turn_requested_into_billable(self):
         rules = {"rounding": {"state": "evidenced", "increment": "1000", "direction": "up"},
                  "minimum_billable_quantity": {"state": "evidenced", "quantity": "5000"},
-                 "included_allowance": NOT_EVIDENCED}
+                 "included_allowance": {"state": "evidenced_none"}}
         facts = load_price_facts([fact("in", billing_rules=rules)])
         result = quote(facts, self.quote_request(required_meters=["input_tokens"],
                                                  usage={"input_tokens": "1"}))
@@ -374,6 +394,12 @@ class QuoteTests(unittest.TestCase):
         result = quote(facts, self.quote_request(required_meters=["input_tokens"],
                                                  usage={"input_tokens": "7001"}))
         self.assertEqual(result["lines"][0]["billable_quantity"], "8000")
+
+        rules["minimum_billable_quantity"]["quantity"] = "1500"
+        facts = load_price_facts([fact("in", billing_rules=rules)])
+        result = quote(facts, self.quote_request(required_meters=["input_tokens"],
+                                                 usage={"input_tokens": "1"}))
+        self.assertEqual(result["lines"][0]["billable_quantity"], "1500")
 
     def test_unevidenced_billing_rules_qualify_the_quote(self):
         rules = {"rounding": NOT_EVIDENCED, "minimum_billable_quantity": NOT_EVIDENCED,
@@ -388,6 +414,18 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(result["lines"][0]["qualifications"],
                          ["rounding_not_evidenced", "minimum_not_evidenced",
                           "allowance_not_applied"])
+
+    def test_unknown_allowance_qualifies_an_otherwise_exact_quote(self):
+        value = fact("in")
+        value["billing_rules"]["included_allowance"] = NOT_EVIDENCED
+        facts = load_price_facts([value])
+        result = quote(facts, self.quote_request(required_meters=["input_tokens"],
+                                                 usage={"input_tokens": "1000000"}))
+        self.assertFalse(result["complete_cost_claim"])
+        self.assertIsNone(result["total"])
+        self.assertEqual(result["qualified_meters"], ["input_tokens"])
+        self.assertEqual(result["lines"][0]["qualifications"], ["allowance_not_evidenced"])
+        self.assertEqual(result["known_subtotal"], {"amount": "2", "partial": True})
 
     def test_inexact_amount_is_unknown(self):
         facts = load_price_facts([fact("in", unit_price="1", unit_quantity="3")])

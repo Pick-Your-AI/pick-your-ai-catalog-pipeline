@@ -113,9 +113,15 @@ def load_price_facts(facts: Iterable[Mapping[str, Any]]) -> list[dict]:
         base = loaded.get(base_id)
         if base is None or base_id == fact["price_fact_id"]:
             raise PriceFactError("discount base rate is missing")
-        if base["price_type"] != "list" or any(
-                base[k] != fact[k] for k in ("route_id", "currency")) or \
-                base["meter"]["meter_id"] != fact["meter"]["meter_id"]:
+        matching_scope = all(
+            base[key] == fact[key]
+            for key in ("provider_id", "route_id", "region", "currency", "interval")
+        )
+        matching_meter = all(
+            base["meter"][key] == fact["meter"][key]
+            for key in ("meter_id", "billable_class")
+        )
+        if base["price_type"] != "list" or not matching_scope or not matching_meter:
             raise PriceFactError("discount base rate is not the matching list rate")
     return list(loaded.values())
 
@@ -264,10 +270,12 @@ def _billable(requested: Decimal, rules: Mapping[str, Any]) -> tuple[Decimal, li
             billable = max(billable, _dec(minimum["quantity"]))
     else:
         notes.append("minimum_not_evidenced")
-    if rules["included_allowance"]["state"] == "evidenced":
-        # Allowances apply once per scope across components (research #39);
-        # one line cannot apply them alone.
+    allowance_state = rules["included_allowance"]["state"]
+    if allowance_state == "evidenced":
+        # Research #39 applies allowances once across their full scope.
         notes.append("allowance_not_applied")
+    elif allowance_state == "not_evidenced":
+        notes.append("allowance_not_evidenced")
     return billable, notes
 
 
@@ -277,8 +285,8 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
     ``request`` names the route, region, currency, instant, every meter the
     build requires (for example tokens, storage, egress and retries) and the
     requested quantity per meter. A total is given only when every required
-    meter has a known rate, a known quantity, an exact amount and evidenced
-    billing rules. Otherwise only the sum of the known lines is reported,
+    meter has a known rate, billing interval and quantity, an exact amount,
+    and evidenced billing rules. Otherwise the sum of the known lines is
     labelled partial, and the unknown meters are listed.
 
     ``request["price_types"]`` is passed to ``select_rate`` for every meter;
@@ -309,6 +317,11 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
         if rate["state"] != "known":
             line.update(state="unknown", reason=rate["reason"], amount=None,
                         requested_quantity=quantity)
+            lines.append(line)
+            continue
+        if rate["interval"] == "unknown":
+            line.update(state="unknown", reason="interval_unknown", amount=None,
+                        requested_quantity=quantity, price_fact_id=rate["price_fact_id"])
             lines.append(line)
             continue
         billable, notes = _billable(requested, rate["billing_rules"])
