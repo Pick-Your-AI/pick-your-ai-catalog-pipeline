@@ -1,5 +1,7 @@
 """Tests for the synthetic CP-09.03 estimate lineage draft."""
 import copy
+import hashlib
+import json
 import unittest
 
 from src.estimates.lineage import (
@@ -124,6 +126,23 @@ class DeriveTests(unittest.TestCase):
         self.assertEqual(util["state"], "assumed")
         self.assertIsNone(util["value"])
 
+    def test_out_of_range_component_withholds_total(self):
+        spec = request()
+        spec["scenario"]["horizon_hours"] = "10"
+        spec["inputs"][0] = measured("compute_rate", "100000000000000000")
+        estimate = derive_estimate(spec)
+        self.assertEqual(estimate["components"][0],
+                         {"component": "compute", "status": "out_of_range",
+                          "low": None, "high": None})
+        self.assertEqual(estimate["result"]["withheld_reasons"], ["out_of_range_compute"])
+        self.assertTrue(verify_estimate(estimate))
+
+    def test_labor_cannot_be_recorded_as_measured(self):
+        spec = request(excluded=())
+        spec["inputs"][-1] = measured("labor", "2")
+        with self.assertRaises(EstimateError):
+            derive_estimate(spec)
+
 
 class LineageTests(unittest.TestCase):
     def test_tampered_result_or_input_fails_verification(self):
@@ -161,6 +180,37 @@ class LineageTests(unittest.TestCase):
         other["inputs"][0] = measured("compute_rate", "2.5", version=2)
         self.assertNotEqual(derive_estimate(request())["inputs_sha256"],
                             derive_estimate(other)["inputs_sha256"])
+
+    def test_role_and_exclusion_order_do_not_change_lineage(self):
+        spec = request(excluded=("amortization", "labor"))
+        pinned = derive_estimate(spec)
+        spec["inputs"].reverse()
+        spec["scenario"]["excluded_components"].reverse()
+        self.assertEqual(pinned, derive_estimate(spec))
+        self.assertFalse(differs_from_current(pinned, spec["inputs"]))
+
+    def test_reusing_request_cannot_mutate_a_pinned_receipt(self):
+        spec = request()
+        pinned = derive_estimate(spec)
+        snapshot = copy.deepcopy(pinned)
+        spec["inputs"][0].update(value="3", fact_version=2)
+        self.assertTrue(differs_from_current(pinned, spec["inputs"]))
+        spec["formula"]["version"] = "9.9.9"
+        spec["scenario"]["excluded_components"].append("compute")
+        self.assertEqual(snapshot, pinned)
+        self.assertTrue(verify_estimate(pinned))
+
+    def test_verify_preserves_earlier_draft_order(self):
+        receipt = derive_estimate(request(excluded=("amortization", "labor")))
+        receipt["inputs"].reverse()
+        receipt["scenario"]["excluded_components"].reverse()
+        self.assertFalse(verify_estimate(receipt))
+        payload = {key: receipt[key] for key in ("formula", "scenario", "inputs")}
+        stored = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False).encode("utf-8")
+        receipt["inputs_sha256"] = hashlib.sha256(stored).hexdigest()
+        self.assertTrue(verify_estimate(receipt))
+        self.assertFalse(differs_from_current(receipt, request()["inputs"]))
 
 
 if __name__ == "__main__":

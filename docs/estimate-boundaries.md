@@ -8,7 +8,7 @@ Status: proposal. Everything here is synthetic. It is not a calculator service, 
 - The scenario: region, workload, currency, time horizon in hours and the components left out on purpose.
 - Every input with its role, kind, state, unit, source fact ID and fact version.
 - A result as a range (`low` to `high`). There is no point estimate.
-- A SHA-256 of the formula, scenario and inputs, so the lineage can be checked.
+- A SHA-256 of the formula, scenario and inputs, so the lineage can be checked. Receipts store roles and excluded components in a fixed order before hashing.
 
 ## Input states
 
@@ -29,6 +29,7 @@ The role is the only check that ties a value to its meaning. The code makes sure
 3. An estimate is a value. A newer source price makes a new estimate with a new ID. It never edits an earlier one. `differs_from_current` only reports a difference.
 4. `ranking_eligible` is always `false`. This draft makes no cost or energy ranking. Comparability rules are CP-09.04.
 5. `publication_eligible` is always `false`. No currency conversion, source retrieval or rights decision happens here.
+6. A component whose rounded upper bound reaches `1e18` is recorded as `out_of_range` and withholds the total. The total is also withheld when individually representable components sum to an upper bound of `1e18` or higher.
 
 ## What this does not show
 

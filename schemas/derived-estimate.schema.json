@@ -44,7 +44,7 @@
         "required": ["component", "status", "low", "high"],
         "properties": {
           "component": {"enum": ["compute", "energy", "amortization", "labor"]},
-          "status": {"enum": ["included", "excluded", "missing"]},
+          "status": {"enum": ["included", "excluded", "missing", "out_of_range"]},
           "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
           "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]}
         }
@@ -87,7 +87,8 @@
       "allOf": [
         {"if": {"properties": {"state": {"const": "measured"}}}, "then": {"properties": {"value": {"type": "string"}, "low": {"type": "null"}, "high": {"type": "null"}, "fact_ref": {"type": "string"}, "fact_version": {"type": "integer"}, "reason": {"type": "null"}}}},
         {"if": {"properties": {"state": {"const": "assumed"}}}, "then": {"properties": {"value": {"type": "null"}, "low": {"type": "string"}, "high": {"type": "string"}, "basis": {"type": "string"}, "reason": {"type": "null"}}}},
-        {"if": {"properties": {"state": {"const": "unknown"}}}, "then": {"properties": {"value": {"type": "null"}, "low": {"type": "null"}, "high": {"type": "null"}, "reason": {"type": "string"}}}}
+        {"if": {"properties": {"state": {"const": "unknown"}}}, "then": {"properties": {"value": {"type": "null"}, "low": {"type": "null"}, "high": {"type": "null"}, "reason": {"type": "string"}}}},
+        {"if": {"properties": {"role": {"const": "labor"}}}, "then": {"properties": {"state": {"enum": ["assumed", "unknown"]}}}}
       ]
     }
   }

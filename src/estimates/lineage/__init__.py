@@ -93,15 +93,15 @@ def _checked_inputs(inputs: Any) -> dict[str, dict]:
         raise EstimateError("inputs must be a list")
     by_role: dict[str, dict] = {}
     for item in inputs:
-        if type(item) is not dict or item.get("role") not in _ROLES:
+        role = item.get("role") if type(item) is dict else None
+        if type(role) is not str or role not in _ROLES:
             raise EstimateError("unknown input role")
-        role = item["role"]
         kind, unit, _ = _ROLES[role]
         if role in by_role:
             raise EstimateError("duplicate input role")
         if item.get("kind") != kind or item.get("unit") != unit:
             raise EstimateError("input kind or unit does not match its role")
-        by_role[role] = item
+        by_role[role] = item.copy()
     if set(by_role) != set(_ROLES):
         raise EstimateError("every role needs an explicit input, even if unknown")
     return by_role
@@ -123,8 +123,8 @@ def derive_estimate(request: Mapping[str, Any]) -> dict:
     draft = {
         "schema_version": ESTIMATE_VERSION, "synthetic": True,
         "publication_eligible": False, "ranking_eligible": False,
-        "estimate_id": request["estimate_id"], "formula": formula,
-        "scenario": scenario, "inputs": inputs,
+        "estimate_id": request["estimate_id"], "formula": dict(formula),
+        "scenario": scenario, "inputs": [by_role[role] for role in _ROLES],
         "components": [], "result": {}, "inputs_sha256": "0" * 64,
     }
     validator = _validator()
@@ -135,10 +135,14 @@ def derive_estimate(request: Mapping[str, Any]) -> dict:
                        "qualifiers": [], "withheld_reasons": ["placeholder"]}
     if not validator.is_valid(draft):
         raise EstimateError("invalid estimate request")
-    hours = _dec(scenario["horizon_hours"])
+    excluded = set(scenario["excluded_components"])
+    draft["scenario"] = {
+        **scenario,
+        "excluded_components": [name for name in _COMPONENTS if name in excluded],
+    }
+    hours = _dec(draft["scenario"]["horizon_hours"])
     if hours == 0:
         raise EstimateError("horizon must be positive")
-    excluded = set(scenario["excluded_components"])
     components, reasons, assumed = [], [], False
     low_total = high_total = Decimal(0)
     try:
@@ -161,6 +165,11 @@ def derive_estimate(request: Mapping[str, Any]) -> dict:
                 low, high = ctx.multiply(low, lo), ctx.multiply(high, hi)
             low = low.quantize(_SCALE, rounding=ROUND_FLOOR, context=_ROUND)
             high = high.quantize(_SCALE, rounding=ROUND_CEILING, context=_ROUND)
+            if high >= _LIMIT:
+                components.append({"component": name, "status": "out_of_range",
+                                   "low": None, "high": None})
+                reasons.append("out_of_range_" + name)
+                continue
             components.append({"component": name, "status": "included",
                                "low": _text(low), "high": _text(high)})
             low_total, high_total = ctx.add(low_total, low), ctx.add(high_total, high)
@@ -182,7 +191,7 @@ def derive_estimate(request: Mapping[str, Any]) -> dict:
         result = {"state": "bounded", "low": _text(low_total), "high": _text(high_total),
                   "qualifiers": sorted(qualifiers), "withheld_reasons": []}
     draft["components"], draft["result"] = components, result
-    draft["inputs_sha256"] = _digest(formula, scenario, inputs)
+    draft["inputs_sha256"] = _digest(draft["formula"], draft["scenario"], draft["inputs"])
     if not validator.is_valid(draft):
         raise EstimateError("derived estimate is invalid")
     return draft
@@ -202,6 +211,10 @@ def verify_estimate(estimate: Mapping[str, Any]) -> bool:
         again = derive_estimate({k: estimate[k] for k in ("estimate_id", "formula", "scenario", "inputs")})
     except EstimateError:
         return False
+    # Earlier draft receipts hashed inputs and exclusions in the stored order.
+    again["inputs"] = estimate["inputs"]
+    again["scenario"] = estimate["scenario"]
+    again["inputs_sha256"] = _digest(again["formula"], again["scenario"], again["inputs"])
     return again == estimate
 
 
@@ -211,4 +224,10 @@ def differs_from_current(estimate: Mapping[str, Any], current_inputs: list) -> b
     It only reports. It never edits the estimate: a pinned estimate stays as
     derived, and a changed input needs a new estimate with a new identity.
     """
-    return _digest(estimate["formula"], estimate["scenario"], list(current_inputs)) != estimate["inputs_sha256"]
+    try:
+        by_role = _checked_inputs(list(current_inputs))
+        ordered = [by_role[item["role"]] for item in estimate["inputs"]]
+    except (EstimateError, KeyError, TypeError):
+        return True
+    digest = _digest(estimate["formula"], estimate["scenario"], ordered)
+    return digest != estimate["inputs_sha256"]
