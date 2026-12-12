@@ -59,6 +59,32 @@ class IntakeTests(unittest.TestCase):
         self.assertIn("missing_field:submitter", r["errors"])
         self.assertIn("missing_authority:source_use_ref", r["errors"])
 
+    def test_missing_authority_does_not_hide_nested_provenance_errors(self):
+        submitted = packet()
+        del submitted["source_use_ref"]
+        del submitted["intended_use"]
+        del submitted["source"]["commit"]
+        del submitted["source"]["files"][0]["sha256"]
+        del submitted["submitter"]["authority_id"]
+        seen = {}
+        outcome = receive(raw(submitted), seen)
+        self.assertEqual(outcome["status"], "rejected")
+        self.assertEqual(outcome["errors"], [
+            "missing_authority:source_use_ref",
+            "missing_field:intended_use",
+            "missing_field:source.commit",
+            "missing_field:source.files.0.sha256",
+            "missing_field:submitter.authority_id",
+        ])
+        self.assertEqual(seen, {})
+
+    def test_unknown_key_keeps_its_specific_code_with_missing_commit(self):
+        submitted = packet()
+        submitted["note"] = "Synthetic draft"
+        del submitted["source"]["commit"]
+        outcome = receive(raw(submitted), {})
+        self.assertEqual(outcome["errors"], ["missing_field:source.commit", "unknown_field"])
+
     def test_missing_provenance_fields_are_rejected_with_fixed_codes(self):
         cases = (
             (("submission_id",), "missing_field:submission_id"),
