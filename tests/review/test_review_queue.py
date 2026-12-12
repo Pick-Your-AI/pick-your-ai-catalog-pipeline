@@ -279,6 +279,7 @@ class ConflictTests(unittest.TestCase):
         self.assertNotIn(U + "decision:10", view["current_decision_ids"])
         self.assertEqual(view["conflicts"]["evidence"], [])
         self.assertEqual(view["state"], "evidence_review")
+        self.assertFalse(decision_document(case, U + "decision:10")["valid_for_current_revision"])
         self.assertEqual(ledger_review_trace(case, U + "decision:10"), {"state": "unreviewed"})
 
     def test_resolution_must_name_conflicting_current_decisions(self):

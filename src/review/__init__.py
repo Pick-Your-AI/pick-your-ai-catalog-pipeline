@@ -297,7 +297,9 @@ def decision_document(case, decision_id):
                 "reviewer": {"actor_id": decision.reviewer.actor_id,
                              "kind": decision.reviewer.kind},
                 "resolves": list(decision.resolves),
-                "valid_for_current_revision": _valid(case, decision),
+                "valid_for_current_revision": decision.decision_id in {
+                    d.decision_id for d in _current(case)
+                },
             }
     _fail("Decision is not in the case")
 
