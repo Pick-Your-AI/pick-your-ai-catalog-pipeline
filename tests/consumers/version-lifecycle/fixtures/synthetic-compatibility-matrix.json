@@ -1,0 +1,80 @@
+{
+  "schema_version": "catalog-pipeline-draft-0.1.0",
+  "synthetic": true,
+  "id": "urn:pya:synthetic:compatibility-matrix:cp-12-04",
+  "publication_channel": {"status": "awaiting_decision", "decision_ref": "D-012"},
+  "releases": [
+    {
+      "release_id": "urn:pya:synthetic:release:r1",
+      "contract_version": "catalog-pipeline-draft-0.1.0",
+      "fields": ["record.id", "record.revision", "record.availability", "price.amount_decimal", "price.currency"],
+      "mandatory_fields": ["record.id", "record.revision", "record.availability"],
+      "enum_values": {"record.availability": ["available", "withdrawn"]}
+    },
+    {
+      "release_id": "urn:pya:synthetic:release:r2",
+      "contract_version": "catalog-pipeline-draft-0.1.0",
+      "fields": ["record.id", "record.revision", "record.availability", "notice.ref", "price.amount_decimal", "price.currency"],
+      "mandatory_fields": ["record.id", "record.revision", "record.availability", "notice.ref"],
+      "enum_values": {"record.availability": ["available", "withdrawn", "restricted"]}
+    },
+    {
+      "release_id": "urn:pya:synthetic:release:r3",
+      "contract_version": "catalog-pipeline-draft-0.2.0",
+      "fields": ["record.id", "record.revision", "record.availability", "notice.ref"],
+      "mandatory_fields": ["record.id", "record.revision", "record.availability", "notice.ref"],
+      "enum_values": {"record.availability": ["available", "withdrawn", "restricted"]}
+    }
+  ],
+  "consumers": [
+    {
+      "consumer": "website",
+      "consumer_version": "1.0.0",
+      "accepted_contract_versions": ["catalog-pipeline-draft-0.1.0"],
+      "readable_fields": ["record.id", "record.revision", "record.availability", "price.amount_decimal", "price.currency"],
+      "required_fields": ["record.id", "record.revision"],
+      "known_enum_values": {"record.availability": ["available", "withdrawn"]},
+      "receiving_evidence": [
+        {"release_id": "urn:pya:synthetic:release:r1", "kind": "synthetic_rehearsal", "receipt_ref": "urn:pya:synthetic:receipt:website-1-r1"}
+      ],
+      "receiving_acceptance": "unknown",
+      "acceptance_unknown_reason": "Synthetic rehearsal row. No website owner receiving decision exists."
+    },
+    {
+      "consumer": "website",
+      "consumer_version": "2.0.0",
+      "accepted_contract_versions": ["catalog-pipeline-draft-0.1.0", "catalog-pipeline-draft-0.2.0"],
+      "readable_fields": ["record.id", "record.revision", "record.availability", "notice.ref", "price.amount_decimal", "price.currency"],
+      "required_fields": ["record.id", "record.revision"],
+      "known_enum_values": {"record.availability": ["available", "withdrawn", "restricted"]},
+      "receiving_evidence": [],
+      "receiving_acceptance": "unknown",
+      "acceptance_unknown_reason": "Synthetic rehearsal row. No website owner receiving decision exists."
+    },
+    {
+      "consumer": "apple",
+      "consumer_version": "1.0.0",
+      "accepted_contract_versions": ["catalog-pipeline-draft-0.1.0"],
+      "readable_fields": ["record.id", "record.revision", "record.availability"],
+      "required_fields": ["record.id", "record.revision"],
+      "known_enum_values": {"record.availability": ["available", "withdrawn"]},
+      "receiving_evidence": [],
+      "receiving_acceptance": "unknown",
+      "acceptance_unknown_reason": "Synthetic rehearsal row. No Apple owner receiving decision exists."
+    },
+    {
+      "consumer": "android",
+      "consumer_version": "1.0.0",
+      "accepted_contract_versions": ["catalog-pipeline-draft-0.1.0", "catalog-pipeline-draft-0.2.0"],
+      "readable_fields": ["record.id", "record.revision", "record.availability", "notice.ref", "price.amount_decimal", "price.currency"],
+      "required_fields": ["record.id", "record.revision", "price.amount_decimal"],
+      "known_enum_values": {"record.availability": ["available", "withdrawn", "restricted"]},
+      "receiving_evidence": [],
+      "receiving_acceptance": "unknown",
+      "acceptance_unknown_reason": "Synthetic rehearsal row. No Android owner receiving decision exists."
+    }
+  ],
+  "unsupported_paths": [
+    {"consumer": "apple", "path": "price.amount_decimal", "reason": "Synthetic example: this consumer version does not read price fields.", "owner_decision": "unknown"}
+  ]
+}

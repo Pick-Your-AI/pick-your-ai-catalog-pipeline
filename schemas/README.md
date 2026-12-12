@@ -28,3 +28,16 @@ claim-level evidence grade in the catalog contract.
 Run `python scripts/validate_examples.py` after installing
 `requirements-validation.txt`. The validator is an offline bootstrap check,
 not a production policy engine, cryptographic signature verifier or publisher.
+
+## Synthetic snapshot build manifest (CP-10.01 draft)
+
+`release-manifest.schema.json` is a separate draft,
+`catalog-pipeline-snapshot-manifest-draft-0.1.0`, for the output of
+`src/publication/build/`. It binds the build identity, the source-set digest,
+separate catalog snapshot, pricebook, ruleset and dependency-graph revisions,
+schema versions, record revisions with provenance, rights-projection
+references and notices, included decisions, the excluded candidate count and
+the hashes of each output. The schema only accepts `synthetic: true`,
+`publication_eligible: false` and `signature: null`. Signing custody (D-011)
+and current-pointer or public-mirror semantics (D-012) are open decisions; this
+draft does not represent them. It does not replace `v0.1/release-manifest.schema.json`.

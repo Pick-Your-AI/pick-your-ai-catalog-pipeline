@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 SCHEMA_MAP = {
     "synthetic-model.json": "catalog-record.schema.json",
     "synthetic-hardware.json": "catalog-record.schema.json",
@@ -303,11 +305,12 @@ def registry_fixture_errors(root=ROOT):
 def validate(root=ROOT):
     root = Path(root).resolve()
     errors = []
+    errors.extend(handoff_example_errors(root))
     loaded = {}
     expected_paths = {root / "examples" / name for name in SCHEMA_MAP}
     expected_paths.add(root / "examples" / REGISTRY_FIXTURE)
     actual_paths = set((root / "examples").rglob("*.json"))
-    for extra in sorted(actual_paths - expected_paths):
+    for extra in sorted(actual_paths - expected_paths - {root / "examples" / HANDOFF_NAME}):
         errors.append(f"{extra.relative_to(root)}: unregistered example has no explicit schema and synthetic validation")
     for name, schema_name in SCHEMA_MAP.items():
         try:
@@ -392,6 +395,51 @@ def validate(root=ROOT):
     return errors
 
 
+HANDOFF_NAME = "synthetic/handoff.json"
+HANDOFF_SCHEMA = "schemas/research-handoff.schema.json"
+HANDOFF_MAX_WRAPPER_BYTES = 1_048_576
+
+
+def handoff_example_errors(root):
+    """Check the separate exact-byte research handoff fixture (CP-02.02).
+
+    A schema-valid wrapper alone cannot establish its pinned consistency, so the
+    inner JSON bytes also pass through the offline runtime evaluator.
+    """
+    from src.intake.handoff_mapping import evaluate_handoff
+    try:
+        with (root / "examples" / HANDOFF_NAME).open("rb") as handle:
+            raw_handoff = handle.read(HANDOFF_MAX_WRAPPER_BYTES + 1)
+        if len(raw_handoff) > HANDOFF_MAX_WRAPPER_BYTES:
+            raise ValueError("handoff wrapper byte limit")
+        handoff = json.loads(raw_handoff.decode("utf-8"),
+                             object_pairs_hook=_unique_object,
+                             parse_constant=_reject_constant)
+        if not _bounded_fixture_data(handoff):
+            raise ValueError("handoff wrapper bounds")
+        handoff_schema = read_json(root / HANDOFF_SCHEMA)
+        wrapper_schema = {"$defs": handoff_schema["$defs"],
+                          "$ref": "#/$defs/fixture"}
+        if schema_errors(handoff, wrapper_schema):
+            raise ValueError("handoff wrapper schema mismatch")
+        receipt = json.loads(evaluate_handoff(
+            handoff["proposal_json"].encode("utf-8"),
+            {path: raw.encode("utf-8") for path, raw in handoff["artifact_json"].items()},
+            handoff["fixture_decisions_json"].encode("utf-8")))
+        authority_flags = ("actual_research_authority", "actual_owner_acceptance",
+                           "rights_cleared", "actual_receiving_acceptance",
+                           "publication_eligible", "production_ready", "network_used")
+        if (receipt["status"] != "fixture_prepared_only"
+                or receipt["synthetic"] is not True
+                or receipt["projection"]["synthetic"] is not True
+                or any(receipt[flag] is not False for flag in authority_flags)):
+            raise ValueError("handoff consistency or authority mismatch")
+    except (OSError, ValueError, RuntimeError, RecursionError, KeyError, TypeError):
+        # Do not log caller JSON, paths or schema diagnostics.
+        return [f"{HANDOFF_NAME}: offline research handoff validation failed"]
+    return []
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -402,7 +450,7 @@ def main(argv=None):
         for message in errors:
             print("- " + message, file=sys.stderr)
         return 1
-    print("PASS: 4 draft schemas, 6 synthetic examples, byte-integrity and rejection checks; no production eligibility.")
+    print("PASS: 4 draft schemas, 6 synthetic examples, 1 exact-byte research handoff fixture, byte-integrity and rejection checks; no production eligibility.")
     return 0
 
 
