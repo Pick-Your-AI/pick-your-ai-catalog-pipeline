@@ -208,6 +208,19 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(ledger_review_trace(case, U + "decision:2"),
                          {"state": "synthetic_review_receipt", "receipt_id": U + "decision:2"})
 
+    def test_restoring_a_changed_field_requires_a_new_approval(self):
+        case, history = new_case()
+        case = add(case, 1, fields=("spec.context_tokens",))
+        case = add(case, 2, reviewer=R2, fields=("spec.name", "spec.open_weights"))
+        case, history = revised(case, history, {**DATA, "spec.context_tokens": 4096})
+        case, _ = revised(case, history, DATA)
+        self.assertEqual(state(case), "evidence_review")
+        self.assertEqual(packet_view(case)["current_decision_ids"], [U + "decision:2"])
+        self.assertEqual(packet_view(case)["stale_decision_ids"], [U + "decision:1"])
+        self.assertFalse(decision_document(case, U + "decision:1")["valid_for_current_revision"])
+        self.assertEqual(ledger_review_trace(case, U + "decision:1"), {"state": "unreviewed"})
+        self.assertEqual(state(add(case, 3, fields=("spec.context_tokens",))), "rights_review")
+
     def test_type_only_change_invalidates_approval(self):
         case, history = new_case(data={"spec.flag": 1})
         case = add(case, 1, fields=("spec.flag",))
@@ -221,6 +234,16 @@ class BindingTests(unittest.TestCase):
         case, _ = revised(case, history, DATA, packet=OTHER_PACKET)
         self.assertEqual(state(case), "evidence_review")
         self.assertEqual(len(packet_view(case)["stale_decision_ids"]), 2)
+
+    def test_restoring_a_prior_packet_requires_new_approvals(self):
+        case, history = new_case()
+        case = add(add(case, 1), 2, reviewer=R2, scope="rights")
+        case, history = revised(case, history, DATA, packet=OTHER_PACKET)
+        case, _ = revised(case, history, DATA)
+        self.assertEqual(state(case), "evidence_review")
+        self.assertEqual(packet_view(case)["current_decision_ids"], [])
+        self.assertEqual(packet_view(case)["stale_decision_ids"],
+                         [U + "decision:1", U + "decision:2"])
 
     def test_removed_field_invalidates_its_approval(self):
         case, history = new_case()
@@ -265,6 +288,13 @@ class ConflictTests(unittest.TestCase):
             add(case, 2, reviewer=R2, resolves=(1,))
         with self.assertRaises(ReviewError):
             add(case, 2, reviewer=R2, resolves=(9,))
+
+    def test_resolution_cannot_repeat_a_decision_identity(self):
+        case, _ = new_case()
+        case = add(add(case, 1), 2, reviewer=R2, outcome="reject", fields=("spec.name",))
+        with self.assertRaises(ReviewError):
+            add(case, 3, reviewer=R3, resolves=(1, 2, 2))
+        self.assertEqual(state(case), "needs_resolution")
 
     def test_duplicate_decision_identity_is_rejected(self):
         case, _ = new_case()
@@ -331,6 +361,22 @@ class QueueAndSchemaTests(unittest.TestCase):
         document["reviewer"]["kind"] = "human"
         document["satisfies_real_gate"] = True
         self.assertTrue(list(validator.iter_errors(document)))
+
+    def test_decision_identity_fits_the_claim_ledger_receipt(self):
+        schema = json.loads((ROOT / "schemas/review-decision.schema.json").read_text())
+        validator = Draft202012Validator(schema)
+        case, _ = new_case()
+        prefix = U + "decision:"
+        decision_id = prefix + "a" * (160 - len(prefix))
+        case = add(case, decision_id.removeprefix(prefix))
+        document = decision_document(case, decision_id)
+        self.assertTrue(validator.is_valid(document))
+        self.assertEqual(ledger_review_trace(case, decision_id),
+                         {"state": "synthetic_review_receipt", "receipt_id": decision_id})
+        with self.assertRaises(ReviewError):
+            add(case, decision_id.removeprefix(prefix) + "a")
+        self.assertFalse(validator.is_valid({**document, "decision_id": decision_id + "a"}))
+        self.assertFalse(validator.is_valid({**document, "resolves": [decision_id + "a"]}))
 
 
     def test_schema_patterns_refuse_a_trailing_newline(self):

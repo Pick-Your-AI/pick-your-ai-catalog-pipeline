@@ -14,7 +14,7 @@ values.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import re
@@ -29,6 +29,7 @@ ACTOR_KINDS = ("human", "automation")
 MAX_FIELDS = 256
 MAX_DECISIONS = 512
 MAX_RESOLVES = 16
+MAX_DECISION_ID_LENGTH = 160  # claim ledger review receipt identifier limit
 _SYNTHETIC = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*\Z")
 _PATH = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,7}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -42,8 +43,8 @@ def _fail(message):
     raise ReviewError(message)
 
 
-def _synthetic(value):
-    return type(value) is str and len(value) <= 256 and _SYNTHETIC.fullmatch(value) is not None
+def _synthetic(value, *, max_length=256):
+    return type(value) is str and len(value) <= max_length and _SYNTHETIC.fullmatch(value) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +76,7 @@ class Case:
     gate_state: str
     decisions: tuple[Decision, ...]
     previous_data: tuple[tuple[str, object], ...] = ()
+    invalidated_approval_ids: frozenset[str] = frozenset()
 
 
 def _actor(actor):
@@ -144,8 +146,14 @@ def revise(case, *, data, evidence_packet_sha256, gate_attempt):
     if gate_attempt.revision <= case.revision:
         _fail("A revision must be strictly newer")
     gate_state = _gate(gate_attempt, case.candidate_id, gate_attempt.revision)
-    return Case(case.candidate_id, case.author, gate_attempt.revision, _data(data),
-                _packet(evidence_packet_sha256), gate_state, case.decisions, case.data)
+    revised = replace(case, revision=gate_attempt.revision, data=_data(data),
+                      evidence_packet_sha256=_packet(evidence_packet_sha256),
+                      gate_state=gate_state, previous_data=case.data)
+    invalidated = case.invalidated_approval_ids.union(
+        decision.decision_id for decision in case.decisions
+        if decision.outcome == "approve" and not _valid(revised, decision)
+    )
+    return replace(revised, invalidated_approval_ids=invalidated)
 
 
 def _case(case):
@@ -155,6 +163,8 @@ def _case(case):
 
 def _valid(case, decision):
     """A decision counts only while it still binds the current candidate."""
+    if decision.decision_id in case.invalidated_approval_ids:
+        return False
     if decision.evidence_packet_sha256 != case.evidence_packet_sha256:
         return False
     paths = {path for path, _ in case.data}
@@ -217,8 +227,9 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
     reviewer = _actor(reviewer)
     if len(case.decisions) >= MAX_DECISIONS:
         _fail("Too many decisions for one case")
-    if not _synthetic(decision_id) or any(d.decision_id == decision_id for d in case.decisions):
-        _fail("Decision identity must be synthetic and unique")
+    if (not _synthetic(decision_id, max_length=MAX_DECISION_ID_LENGTH)
+            or any(d.decision_id == decision_id for d in case.decisions)):
+        _fail("Decision identity must be synthetic, unique and at most 160 characters")
     if reviewer.kind != "human":
         _fail("Automation cannot record a review decision")
     if reviewer.actor_id == case.author.actor_id:
@@ -247,6 +258,8 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
         if any(type(ref) is not str or ref not in live for ref in resolves):
             _fail("A resolution must name current decisions")
         named = set(resolves)
+        if len(named) != len(resolves):
+            _fail("A resolution must name each decision only once")
         pairs = [pair for pair in _conflicts(list(live.values()), scope)
                  if named & set(pair)]
         if not named <= {i for pair in pairs for i in pair}:
@@ -261,9 +274,7 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
     decision = Decision(decision_id, reviewer, scope, outcome, tuple(sorted(fields)),
                         case.revision, fields_digest(case.data, fields),
                         case.evidence_packet_sha256, tuple(sorted(resolves)))
-    return Case(case.candidate_id, case.author, case.revision, case.data,
-                case.evidence_packet_sha256, case.gate_state,
-                case.decisions + (decision,), case.previous_data)
+    return replace(case, decisions=case.decisions + (decision,))
 
 
 def decision_document(case, decision_id):
@@ -292,7 +303,7 @@ def decision_document(case, decision_id):
 
 
 def ledger_review_trace(case, decision_id):
-    """Review trace in the shape of the draft CP-06.01 claim ledger (PR #132)."""
+    """Review trace in the shape of the CP-06.01 synthetic claim ledger."""
     document = decision_document(case, decision_id)
     if (not document["valid_for_current_revision"] or document["outcome"] != "approve"
             or decision_id not in {d.decision_id for d in _current(case)}):

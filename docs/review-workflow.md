@@ -30,6 +30,7 @@ The case state is derived from the decisions that are still valid. It is never s
 - An actor of kind `automation` cannot record any decision. Optional enrichment (D-014) is deferred, so this draft gives automation no review role.
 - A decision must name the current revision and the current evidence packet digest. A decision for an older revision or another packet is refused as stale.
 - A conflict stays visible until a resolution. A resolution is a decision that names the conflicting current decisions it replaces. It must name both decisions of every conflict pair it touches, and its fields must cover every field that the pair has in common. The resolver must not be a party to any pair that the resolution touches. When one reject conflicts with several approvals (for example A1 approve, R2 reject and A3 approve on one field), a resolution that names the reject touches every one of those pairs. So it must name every pair (A1, R2 and A3), and only an independent reviewer, who recorded none of these decisions, can resolve the case. The same applies to one approval that conflicts with several rejects. A resolution names at most 16 decisions, so a conflict group with more than 16 decisions cannot be resolved in this draft. The replaced decisions stay in the case history.
+- A resolution lists each decision ID once, including when the same decision is part of several conflict pairs.
 - A replaced decision stays replaced. It does not become current again when the resolution later lapses (for example, after an edit to another field).
 
 ## Edits and stale approvals
@@ -37,14 +38,14 @@ The case state is derived from the decisions that are still valid. It is never s
 A new revision needs a new quarantine attempt with a strictly higher revision. All earlier decisions stay in the case history.
 
 - An **approval** stays valid only while the digest of the fields it covers is unchanged and the evidence packet digest is unchanged. An edit to one field invalidates only the approvals that cover that field. A type-only change (for example `1` to `true`) is a change.
-- A new evidence packet invalidates every approval.
+- A new evidence packet invalidates every approval. Restoring earlier field values or an earlier evidence packet requires fresh approval for every decision that lapsed.
 - A **rejection** or **needs-input** decision applies only to its exact revision. Any correction (a new revision) clears it, also when the correction does not change the fields that the decision names. This is intentional: the reviewer must look at the new revision again. Approvals are different: they lapse only when their covered fields or the evidence packet change.
 
 `packet_view` shows the exact field diff against the previous revision, the evidence packet digest, the current and stale decision identities and the open conflicts. `queue` returns one plain row per case (identity, revision, state, stale decision count, open conflict count), ordered by state. These are data structures for a future accessible interface, not the interface.
 
-## Fit with the provenance ledger draft
+## Fit with the synthetic provenance ledger
 
-`ledger_review_trace(case, decision_id)` returns the review trace shape of the draft CP-06.01 claim ledger in [PR #132](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/132): `{"state": "synthetic_review_receipt", "receipt_id": ...}` for a current approval, otherwise `{"state": "unreviewed"}`. If that draft changes before merge, this helper must follow it.
+`ledger_review_trace(case, decision_id)` returns `{"state": "synthetic_review_receipt", "receipt_id": ...}` for a current approval and `{"state": "unreviewed"}` otherwise. Decision IDs are at most 160 characters so they fit the review receipt field in the CP-06.01 synthetic claim ledger from [PR #132](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/132).
 
 ## Limits
 
