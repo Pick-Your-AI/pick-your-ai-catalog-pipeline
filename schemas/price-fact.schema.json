@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/price-fact.schema.json",
+  "title": "Synthetic route-conditioned price fact proposal",
+  "description": "Draft-only CP-09.01 shape. One published rate for one provider route, region, currency and meter. A schema-valid fixture is not a source authorization, a current quote or a publication receipt. Frozen builder v1 Pricebook is unchanged; builder_v1_meter is only a proposed projection.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "synthetic", "publication_eligible", "price_fact_id",
+    "provider_id", "route_id", "region", "currency", "meter", "published",
+    "unit_price", "unit_quantity", "interval", "price_type", "conditions",
+    "billing_rules", "valid_from", "valid_until", "accessed_at", "evidence",
+    "source_use_decision_ref"
+  ],
+  "properties": {
+    "schema_version": {"const": "price-fact-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "publication_eligible": {"const": false},
+    "price_fact_id": {"$ref": "#/$defs/synthetic_id"},
+    "provider_id": {"$ref": "#/$defs/synthetic_id"},
+    "route_id": {"$ref": "#/$defs/synthetic_id", "description": "Product, model, endpoint or offering route. A provider name alone is not a route."},
+    "region": {
+      "description": "The publisher's region label. 'global' is only a label the publisher states. An unstated region stays unknown and never matches a requested region.",
+      "oneOf": [
+        {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$(?![\\s\\S])"},
+        {"$ref": "#/$defs/unknown"}
+      ]
+    },
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$(?![\\s\\S])"},
+    "meter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meter_id", "billable_class", "builder_v1_meter"],
+      "properties": {
+        "meter_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?![\\s\\S])"},
+        "billable_class": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?![\\s\\S])", "description": "Disjoint billable class, for example input_tokens or cached_input_tokens."},
+        "builder_v1_meter": {
+          "description": "Proposed projection to the frozen v1 meter enum, or unmapped. Unmapped semantics are not invented.",
+          "enum": [
+            "input_tokens_1m", "output_tokens_1m", "cached_input_tokens_1m",
+            "embedding_tokens_1m", "request", "gpu_hour", "cpu_hour",
+            "storage_gb_month", "vector_gb_month", "agent_run", "seat_month",
+            "license_month", "one_time", "unmapped"
+          ]
+        }
+      }
+    },
+    "published": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["price_text", "unit_text"],
+      "description": "The price and unit strings exactly as the source shows them (research #39 U-table rule).",
+      "properties": {
+        "price_text": {"type": "string", "minLength": 1, "maxLength": 200},
+        "unit_text": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "unit_price": {"$ref": "#/$defs/decimal", "description": "Exact decimal string for one published unit."},
+    "unit_quantity": {"$ref": "#/$defs/positive_decimal", "description": "Meter quantity in one published unit, for example 1000000 for a per-1M-token rate."},
+    "interval": {
+      "description": "Charging interval. The month convention is explicit; 30-day, 730-hour and calendar months are different bases.",
+      "enum": [
+        "per_use", "per_second", "per_minute", "per_hour", "per_day",
+        "per_month_30_day", "per_month_730_hour", "per_calendar_month",
+        "per_year", "one_time", "unknown"
+      ]
+    },
+    "price_type": {"enum": ["list", "discounted", "promotional", "contract", "estimate"]},
+    "base_price_fact_ref": {"$ref": "#/$defs/synthetic_id", "description": "The list rate a discounted or promotional rate modifies."},
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "time_window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from_utc_hour", "until_utc_hour"],
+          "properties": {
+            "from_utc_hour": {"type": "integer", "minimum": 0, "maximum": 23},
+            "until_utc_hour": {"type": "integer", "minimum": 1, "maximum": 24}
+          }
+        },
+        "volume_tier": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min_quantity", "max_quantity", "tier_basis"],
+          "properties": {
+            "min_quantity": {"$ref": "#/$defs/decimal"},
+            "max_quantity": {"oneOf": [{"$ref": "#/$defs/positive_decimal"}, {"type": "null"}]},
+            "tier_basis": {"enum": ["all_units", "marginal"], "description": "all_units: the tier rate applies to the whole quantity. marginal tiers are recorded but not priced by this draft."}
+          }
+        },
+        "prompt_length_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min_tokens", "max_tokens"],
+          "properties": {
+            "min_tokens": {"type": "integer", "minimum": 0},
+            "max_tokens": {"oneOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}
+          }
+        },
+        "unparsed": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {"type": "string", "minLength": 1, "maxLength": 300},
+          "description": "Source conditions this draft cannot evaluate. Any entry blocks automatic rate selection."
+        }
+      }
+    },
+    "billing_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rounding", "minimum_billable_quantity", "included_allowance"],
+      "properties": {
+        "rounding": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state", "increment", "direction"],
+              "properties": {
+                "state": {"const": "evidenced"},
+                "increment": {"$ref": "#/$defs/positive_decimal"},
+                "direction": {"enum": ["up"]}
+              }
+            },
+            {"$ref": "#/$defs/not_evidenced"}
+          ]
+        },
+        "minimum_billable_quantity": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state", "quantity"],
+              "properties": {
+                "state": {"const": "evidenced"},
+                "quantity": {"$ref": "#/$defs/positive_decimal"}
+              }
+            },
+            {"$ref": "#/$defs/not_evidenced"}
+          ]
+        },
+        "included_allowance": {
+          "description": "An allowance can be evidenced, explicitly absent per the evidence, or not evidenced.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state", "quantity", "scope"],
+              "properties": {
+                "state": {"const": "evidenced"},
+                "quantity": {"$ref": "#/$defs/positive_decimal"},
+                "scope": {"enum": ["account", "billing_account", "project", "route", "unknown"]}
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state"],
+              "properties": {"state": {"const": "evidenced_none"}}
+            },
+            {"$ref": "#/$defs/not_evidenced"}
+          ]
+        }
+      }
+    },
+    "valid_from": {"$ref": "#/$defs/utc"},
+    "valid_until": {"oneOf": [{"$ref": "#/$defs/utc"}, {"type": "null"}]},
+    "accessed_at": {"$ref": "#/$defs/utc"},
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "evidence_class"],
+      "description": "Binding to a CP-06.01 ledger claim. Evidence class is not confidence and is not a source-use decision.",
+      "properties": {
+        "claim_id": {"$ref": "#/$defs/synthetic_id"},
+        "evidence_class": {"enum": ["Primary documentation", "Vendor claim", "Independent measurement", "Estimate"]}
+      }
+    },
+    "source_use_decision_ref": {
+      "description": "Separate CP-03.01 source-use decision reference, or null when none exists. null keeps rights unknown.",
+      "oneOf": [{"$ref": "#/$defs/synthetic_id"}, {"type": "null"}]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"price_type": {"enum": ["discounted", "promotional"]}}, "required": ["price_type"]},
+      "then": {"required": ["base_price_fact_ref"]},
+      "else": {"not": {"required": ["base_price_fact_ref"]}}
+    }
+  ],
+  "$defs": {
+    "synthetic_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"},
+    "decimal": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$(?![\\s\\S])"},
+    "positive_decimal": {"type": "string", "pattern": "^(?:[1-9][0-9]{0,17}(?:\\.[0-9]{1,18})?|0\\.(?!0+$)[0-9]{1,18})$(?![\\s\\S])"},
+    "utc": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$(?![\\s\\S])"},
+    "unknown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "reason"],
+      "properties": {
+        "state": {"const": "unknown"},
+        "reason": {"type": "string", "minLength": 3, "maxLength": 300}
+      }
+    },
+    "not_evidenced": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {"state": {"const": "not_evidenced"}}
+    }
+  }
+}

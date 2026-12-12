@@ -11,6 +11,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Evidence assessment](schemas/evidence-assessment.schema.json), [evidence grades](docs/evidence-grades.md) | Separate evidence class, confidence, review state and reproduction. |
 | [Provenance ledger](docs/provenance-ledger.md), [claim](schemas/claim.schema.json) and [observation](schemas/observation.schema.json) schemas | Synthetic draft: field claims traced to observations, digests and transformations. |
 | [Freshness](docs/freshness.md), [policy schema](schemas/freshness-policy.schema.json) | Pinned versus current claims, timestamp roles, source-specific intervals and rights holds. |
+| [Price facts](docs/price-facts.md), [price-fact schema](schemas/price-fact.schema.json) | Synthetic route-conditioned rates, exact money, billing rules and unknown-never-zero quotes (CP-09.01 draft). |
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
 | [Consumer compatibility](docs/support-policy.md), [matrix schema](schemas/v0.1/consumer-compatibility.schema.json) | Synthetic CP-12.04 draft: per-client compatibility outcomes; all-client support is always denied. |
