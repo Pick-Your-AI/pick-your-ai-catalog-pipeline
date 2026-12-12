@@ -82,7 +82,13 @@ def _parse_time(value):
 
 
 def _is_synthetic(decision):
-    return decision["synthetic"] is not False or decision["id"].startswith(SYNTHETIC_PREFIX)
+    return (
+        decision["synthetic"] is not False
+        or decision["id"].startswith(SYNTHETIC_PREFIX)
+        or decision["product_id"].startswith(SYNTHETIC_PREFIX)
+        or decision["source"]["source_id"].startswith(SYNTHETIC_PREFIX)
+        or any(m.startswith(SYNTHETIC_PREFIX) for m in decision["source"]["material_ids"])
+    )
 
 
 def load_schema():
@@ -150,7 +156,9 @@ def registry_errors(registry):
                     errors.append("decision expires before it is effective")
         except ValueError:
             errors.append("invalid timestamp")
-        if registry["synthetic"] is True and not _is_synthetic(decision):
+        if registry["synthetic"] is True and (
+                decision["synthetic"] is not True
+                or not decision["id"].startswith(SYNTHETIC_PREFIX)):
             errors.append("synthetic registry holds a decision not marked synthetic")
     for decision in registry["decisions"]:
         link = decision.get("supersedes")
@@ -276,7 +284,10 @@ def evaluate(registry, request):
     problems = _request_errors(request)
     if problems:
         return _deny(*problems)
-    if request["production"] and registry["synthetic"] is not False:
+    if request["production"] and (
+        registry["synthetic"] is not False
+        or registry["registry_id"].startswith(SYNTHETIC_PREFIX)
+    ):
         return _deny("synthetic_registry_in_production")
 
     as_of = _parse_time(request["as_of"])

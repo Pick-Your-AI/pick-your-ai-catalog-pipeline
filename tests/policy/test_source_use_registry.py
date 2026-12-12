@@ -284,9 +284,37 @@ class ProductionBoundaryTests(unittest.TestCase):
             with self.subTest(decision_synthetic_flag=forged_flag):
                 reg = registry()
                 reg["synthetic"] = False
+                reg["registry_id"] = "urn:pya:registry:prod-forged"
                 decision(reg, "alpha-identity", 2)["synthetic"] = forged_flag
                 verdict = evaluate(reg, request([field("identity.name", ALPHA)], production=True))
                 self.assertEqual(verdict.reasons, ("field[0]:synthetic_decision_in_production",))
+
+    def test_synthetic_urn_prefixes_in_forged_production_inputs_are_denied(self):
+        reg = registry()
+        reg["synthetic"] = False
+        verdict = evaluate(reg, request([field("identity.name", ALPHA)], production=True))
+        self.assertEqual(verdict.reasons, ("synthetic_registry_in_production",))
+
+        for field_mut in (
+            lambda d: d.update(product_id=SYN + "product:alpha"),
+            lambda d: d["source"].update(source_id=SYN + "source:alpha"),
+            lambda d: d["source"].update(material_ids=[SYN + "material:alpha"]),
+        ):
+            reg = registry()
+            reg["synthetic"] = False
+            reg["registry_id"] = "urn:pya:registry:prod-forged"
+            d = decision(reg, "alpha-identity", 2)
+            d["synthetic"] = False
+            d["id"] = "urn:pya:decision:forged"
+            d["product_id"] = "urn:pya:product:prod"
+            d["source"]["source_id"] = "urn:pya:source:prod"
+            d["source"]["material_ids"] = ["urn:pya:material:prod"]
+            field_mut(d)
+            req = request([field("identity.name", {"source_id": d["source"]["source_id"],
+                                                    "material_id": d["source"]["material_ids"][0]})],
+                          production=True)
+            req["product_id"] = d["product_id"]
+            self.assertEqual(evaluate(reg, req).reasons, ("field[0]:synthetic_decision_in_production",))
 
 
 class InvalidInputTests(unittest.TestCase):
@@ -410,6 +438,7 @@ class ExampleValidatorTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / "examples", root / "examples")
             shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+            shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
             path = root / "examples" / "synthetic" / "source-decisions.json"
             data = json.loads(path.read_text(encoding="utf-8"))
             mutate(data)
