@@ -49,10 +49,10 @@
         "properties": {
           "decision_id": {"type": "string", "minLength": 1},
           "notice_id": {"type": "string", "minLength": 1},
-          "credit": {"type": "string", "minLength": 1},
+          "credit": {"type": "string", "pattern": "\\S"},
           "link": {"type": "string", "pattern": "^https://"},
-          "license": {"type": "string", "minLength": 1},
-          "change_indication": {"type": "string", "minLength": 1}
+          "license": {"type": "string", "pattern": "\\S"},
+          "change_indication": {"type": "string", "pattern": "\\S"}
         }
       }
     }

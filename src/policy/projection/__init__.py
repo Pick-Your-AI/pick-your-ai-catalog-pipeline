@@ -75,7 +75,7 @@ def _json_value(value):
 
 
 def _notice_ok(notice):
-    return (type(notice) is dict and all(type(notice.get(k)) is str and notice[k] for k in NOTICE_KEYS)
+    return (type(notice) is dict and all(type(notice.get(k)) is str and notice[k].strip() for k in NOTICE_KEYS)
             and notice["link"].startswith("https://"))
 
 
@@ -179,7 +179,7 @@ def verify_notices(projection, artifact, *, translated=False):
             if got.get(key) != want[key]:
                 errors.append(f"notice_{key}_changed")
         if translated:
-            if type(got.get("change_indication")) is not str or not got["change_indication"]:
+            if type(got.get("change_indication")) is not str or not got["change_indication"].strip():
                 errors.append("notice_change_indication_missing")
         elif got.get("change_indication") != want["change_indication"]:
             errors.append("notice_change_indication_changed")
