@@ -180,7 +180,7 @@ class TaxonomyTest(unittest.TestCase):
         self.assertEqual(rows[term_id]["label_status"], "available")
 
     def test_blank_evidence_and_review_refs_are_rejected(self):
-        for blank in ("", " ", "   \t"):
+        for blank in ("", " ", "   \t", U + "claim:one\n", U + "claim:one\r", "a" * 50_000 + "\n"):
             self.assertEqual(
                 relationship_errors(edge(evidence_refs=[blank])),
                 ["relationship_schema_invalid"],
