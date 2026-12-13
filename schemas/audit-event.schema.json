@@ -48,7 +48,8 @@
     "effective_until": {"$ref": "#/$defs/instant"}
   },
   "allOf": [
-    {"if": {"properties": {"kind": {"const": "correction"}}, "required": ["kind"]}, "then": {"required": ["supersedes", "reason"]}},
+    {"if": {"properties": {"kind": {"const": "correction"}}, "required": ["kind"]}, "then": {"required": ["reason"]}},
+    {"if": {"properties": {"kind": {"const": "correction"}, "stage": {"const": "planned"}}, "required": ["kind", "stage"]}, "then": {"required": ["supersedes"]}},
     {"if": {"properties": {"outcome": {"enum": ["failed", "withdrawn"]}}, "required": ["outcome"]}, "then": {"required": ["reason"]}},
     {"if": {"properties": {"outcome": {"const": "withdrawn"}}, "required": ["outcome"]}, "then": {"required": ["supersedes"]}},
     {"if": {"required": ["supersedes"]}, "then": {"required": ["reason"]}}

@@ -93,6 +93,15 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
         if event["kind"] == "correction" and old["subject"]["object_sha256"] == subject["object_sha256"] \
                 and old["outcome"] == event["outcome"]:
             raise CorrectionError("A correction must change the object or the recorded outcome")
+    elif event["kind"] == "correction":
+        advance_from = "planned" if event["stage"] == "attempted" else _STAGE_BEFORE.get(event["stage"])
+        if advance_from is None or not any(
+            old["kind"] == "correction" and old["stage"] == advance_from
+            and old["outcome"] == "succeeded" and old["event_id"] not in replaced
+            and old["subject"] == subject
+            for _, old in decoded
+        ):
+            raise CorrectionError("A correction must supersede an event or advance a prior correction stage")
 
     needed = _STAGE_BEFORE.get(event["stage"])
     if needed is not None and event["outcome"] == "succeeded":

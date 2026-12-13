@@ -164,35 +164,44 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[1]["superseded_by"], "urn:pya:synthetic:event:3")
 
-    def test_correction_cannot_bypass_stage_order_or_reviewer_separation(self):
+    def test_correction_stage_progression_and_reviewer_separation(self):
         log = self.failed_log()
         ref = log.ref(1)
-        for stage, role, actor in (
-            ("accepted", "system", "a"),
-            ("accepted", "reviewer", "r"),
-            ("released", "system", "a"),
+        for stage, role, actor, extra in (
+            ("planned", "system", "a", {}),
+            ("attempted", "system", "a", {}),
+            ("accepted", "system", "a", {"supersedes": ref}),
+            ("accepted", "reviewer", "r", {"supersedes": ref}),
+            ("released", "system", "a", {"supersedes": ref}),
+            ("accepted", "reviewer", "r", {}),
+            ("released", "system", "a", {}),
         ):
-            with self.subTest(stage=stage, role=role, actor=actor), self.assertRaises(CorrectionError):
+            with self.subTest(stage=stage, role=role, actor=actor, extra=extra), self.assertRaises(CorrectionError):
                 log.add(event(2, stage, kind="correction", actor=actor, role=role,
-                              data=V2, start="2026-02-01T00:00:00Z", reason="bypass",
-                              supersedes=ref), data=V2)
+                              data=V2, start="2026-02-01T00:00:00Z", reason="orphan_or_bypass",
+                              **extra), data=V2)
 
         log.add(event(2, "attempted", kind="correction", actor="a", data=V2,
                       start="2026-02-01T00:00:00Z", reason="fix", supersedes=ref), data=V2)
-        log.add(event(3, "attempted", kind="review", actor="a", outcome="failed",
-                      data=V2, start="2026-02-02T00:00:00Z", reason="retry failed"), data=V2)
         with self.assertRaises(CorrectionError):  # non-reviewer role
-            log.add(event(4, "accepted", kind="correction", actor="r", role="system",
-                          data=V2, start="2026-02-03T00:00:00Z", reason="accept",
-                          supersedes=log.ref(3)), data=V2)
+            log.add(event(3, "accepted", kind="correction", actor="r", role="system",
+                          data=V2, start="2026-02-02T00:00:00Z", reason="accept"), data=V2)
         with self.assertRaises(CorrectionError):  # reuses attempt actor
-            log.add(event(4, "accepted", kind="correction", actor="a", role="reviewer",
-                          data=V2, start="2026-02-03T00:00:00Z", reason="accept",
-                          supersedes=log.ref(3)), data=V2)
-        log.add(event(4, "accepted", kind="correction", actor="r", role="reviewer",
-                      data=V2, start="2026-02-03T00:00:00Z", reason="accept",
-                      supersedes=log.ref(3)), data=V2)
-        self.assertEqual(len(log.entries), 4)
+            log.add(event(3, "accepted", kind="correction", actor="a", role="reviewer",
+                          data=V2, start="2026-02-02T00:00:00Z", reason="accept"), data=V2)
+        with self.assertRaises(CorrectionError):  # released before accepted
+            log.add(event(3, "released", kind="correction", actor="a",
+                          data=V2, start="2026-02-02T00:00:00Z", reason="release"), data=V2)
+        log.add(event(3, "accepted", kind="correction", actor="r", role="reviewer",
+                      data=V2, start="2026-02-02T00:00:00Z", reason="accept"), data=V2)
+        log.add(event(4, "released", kind="correction", actor="a",
+                      data=V2, start="2026-02-03T00:00:00Z", reason="release"), data=V2)
+        rows = history(log.entries, **log.args(), object_id=OBJ)
+        self.assertEqual([r["stage"] for r in rows], ["attempted", "attempted", "accepted", "released"])
+        self.assertEqual(rows[0]["superseded_by"], "urn:pya:synthetic:event:2")
+        self.assertIsNone(rows[1]["superseded_by"])
+        self.assertIsNone(rows[2]["superseded_by"])
+        self.assertIsNone(rows[3]["superseded_by"])
 
     def test_tampering_is_detected(self):
         log = self.failed_log()

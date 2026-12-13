@@ -11,7 +11,7 @@ Refs [CP-06.04, issue #31](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 - `outcome`: succeeded, failed or withdrawn. Failed and withdrawn events need a reason.
 - `actor`: a reference, a role, the claimed authority scope and `authenticated: false`. The label is not a login, a signature or an accepted authority.
 - `subject`: the object ID and the SHA-256 of the exact object bytes. The caller supplies the bytes. They must match the hash.
-- `supersedes`: the event ID and the SHA-256 of the exact bytes of an earlier event in the chain. It needs a reason. A correction (`kind: correction`) and a withdrawal both need it.
+- `supersedes`: the event ID and the SHA-256 of the exact bytes of an earlier event in the chain. It needs a reason. The initial correction event (`kind: correction`) and a withdrawal both need it; subsequent stage-advancement events (`accepted`, `released`, or `attempted` after `planned`) for the same unsuperseded correction subject may omit `supersedes` while still enforcing stage order and reviewer separation.
 - `effective_from` and optional `effective_until`: UTC instants.
 
 ## What a correction does
