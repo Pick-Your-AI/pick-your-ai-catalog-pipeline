@@ -44,6 +44,11 @@ class HandlingTests(unittest.TestCase):
             self.assertEqual(list(Draft202012Validator(SCHEMA).iter_errors(document)), [])
         bad = dict(as_document(self.one(("schema",))[-1]), handling="released")
         self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
+        for failed in ((), ("rights",), ("policy",)):
+            for wrong in ("retryable", "reviewable", "excluded_until_policy_change"):
+                doc = as_document(self.one(failed)[-1])
+                if wrong != doc["handling"]:
+                    self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors({**doc, "handling": wrong})))
 
     def test_retry_keeps_prior_class_and_fully_reevaluates(self):
         first = self.one(("policy",))

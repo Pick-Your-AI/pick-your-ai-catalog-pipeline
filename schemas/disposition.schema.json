@@ -77,6 +77,20 @@
       "if": {"properties": {"evaluations": {"contains": {"properties": {"gate": {"const": "policy"}, "status": {"enum": ["reject", "unknown"]}}}}}},
       "then": {"properties": {"causes": {"contains": {"const": "policy_denied"}}, "next_actions": {"contains": {"const": "request_policy_review"}}}},
       "else": {"properties": {"causes": {"not": {"contains": {"const": "policy_denied"}}}, "next_actions": {"not": {"contains": {"const": "request_policy_review"}}}}}
+    },
+    {
+      "if": {"properties": {"causes": {"contains": {"const": "policy_denied"}}}},
+      "then": {"properties": {"handling": {"const": "excluded_until_policy_change"}}},
+      "else": {
+        "if": {
+          "anyOf": [
+            {"properties": {"causes": {"maxItems": 0}}},
+            {"properties": {"causes": {"contains": {"enum": ["identity_ambiguous", "rights_unknown"]}}}}
+          ]
+        },
+        "then": {"properties": {"handling": {"const": "reviewable"}}},
+        "else": {"properties": {"handling": {"const": "retryable"}}}
+      }
     }
   ]
 }

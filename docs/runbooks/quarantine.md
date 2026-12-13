@@ -17,7 +17,7 @@ The prototype has no source access, filesystem storage, network calls, timestamp
 Run the offline tests from the repository root with the pinned validation environment:
 
 ```sh
-python -m unittest discover -s tests -p test_quarantine.py -v
+python -m unittest discover -s tests -p 'test_quarantine*.py' -v
 python -m unittest discover -s tests -v
 ```
 
