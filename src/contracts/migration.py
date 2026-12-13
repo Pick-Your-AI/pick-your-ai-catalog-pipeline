@@ -122,6 +122,8 @@ class State:
     version: str
     raw: bytes
     packet: dict | None = None
+    contract_id: str | None = None
+    manifest_id: str | None = None
 
 
 def initial_state(manifest, version, raw):
@@ -129,7 +131,12 @@ def initial_state(manifest, version, raw):
         raise MigrationError("version_not_readable")
     if type(parse_exact(raw)) is not dict:
         raise MigrationError("record_not_object")
-    return State(version, bytes(raw))
+    return State(
+        version,
+        bytes(raw),
+        contract_id=manifest["contract_id"],
+        manifest_id=manifest["manifest_id"],
+    )
 
 
 def _collect_ids(value, out):
@@ -154,6 +161,12 @@ def migrate(manifest, state, to_version, *, production=False):
         raise MigrationError("manifest_invalid")
     if production:
         raise MigrationError("synthetic_manifest_in_production")
+    if type(state) is not State:
+        raise MigrationError("state_invalid")
+    if state.contract_id != manifest["contract_id"]:
+        raise MigrationError("contract_mismatch")
+    if state.manifest_id != manifest["manifest_id"]:
+        raise MigrationError("manifest_mismatch")
     if dispatch(manifest, state.version) not in ("read", "read_deprecated"):
         raise MigrationError("source_version_not_readable")
     if dispatch(manifest, to_version) != "read":
@@ -173,6 +186,8 @@ def migrate(manifest, state, to_version, *, production=False):
         field = step["field"]
         if field not in result:
             raise MigrationError("step_field_missing")
+        if field in ID_KEYS or (step["op"] == "rename" and step["to"] in ID_KEYS):
+            raise MigrationError("id_changed")
         if step["op"] == "drop":
             dropped[field] = result.pop(field)
         else:
@@ -180,26 +195,33 @@ def migrate(manifest, state, to_version, *, production=False):
                 raise MigrationError("rename_target_exists")
             result[step["to"]] = result.pop(field)
 
-    after = _collect_ids(result, [])
-    kept = _collect_ids({k: v for k, v in source.items() if k not in dropped}, [])
-    if sorted(v for _, v in kept) != sorted(v for _, v in after):
+    if sorted(_collect_ids(source, [])) != sorted(_collect_ids(result, [])):
         raise MigrationError("id_changed")
 
     raw = _canonical(result)
     if parse_exact(raw) != result:
         raise MigrationError("round_trip_mismatch")
     packet = {
+        "contract_id": manifest["contract_id"],
+        "manifest_id": manifest["manifest_id"],
         "migration_id": migration["id"],
         "transform_version": migration["transform_version"],
         "from_version": state.version,
         "to_version": to_version,
         "reversible": migration["reversible"],
+        "consumer_acceptance_ref": migration["consumer_acceptance"]["ref"],
         "original_sha256": hashlib.sha256(state.raw).hexdigest(),
         "original_bytes": state.raw,
         "dropped_fields": dropped,
         "synthetic": True,
     }
-    return State(to_version, raw, packet)
+    return State(
+        to_version,
+        raw,
+        packet,
+        contract_id=manifest["contract_id"],
+        manifest_id=manifest["manifest_id"],
+    )
 
 
 def rollback(state):
@@ -210,4 +232,9 @@ def rollback(state):
     original = packet["original_bytes"]
     if hashlib.sha256(original).hexdigest() != packet["original_sha256"]:
         raise MigrationError("original_bytes_corrupt")
-    return State(packet["from_version"], original)
+    return State(
+        packet["from_version"],
+        original,
+        contract_id=packet.get("contract_id"),
+        manifest_id=packet.get("manifest_id"),
+    )

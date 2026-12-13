@@ -31,7 +31,7 @@ An invalid manifest rejects every version. A `frozen` version is never the targe
 - A dropped field is kept in the packet.
 - Ids must stay equal. A rename of an id key is refused.
 - Floats are refused. Large integers and numeric strings stay exact.
-- The packet records the migration id and transform version.
+- The packet records the contract id, manifest id, migration id, transform version and consumer acceptance reference.
 - A migration that drops a field cannot be marked reversible.
 - A failed migration raises an error and leaves the old active state unchanged.
 - `rollback` returns the original bytes and checks their hash.

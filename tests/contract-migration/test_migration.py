@@ -183,6 +183,64 @@ class MigrationTest(unittest.TestCase):
             mig.migrate(m, self.state(), "3.0.0")
         self.assertEqual(str(ctx.exception), "id_changed")
 
+    def test_renaming_id_to_another_id_or_onto_id_is_refused(self):
+        s = self.state()
+        for steps in (
+            [{"op": "rename", "field": "source_id", "to": "material_id"}],
+            [{"op": "rename", "field": "name", "to": "material_id"}],
+        ):
+            m = manifest()
+            m["migrations"][0]["steps"] = steps
+            with self.subTest(steps=steps), self.assertRaises(mig.MigrationError) as ctx:
+                mig.migrate(m, s, "3.0.0")
+            self.assertEqual(str(ctx.exception), "id_changed")
+            self.assertEqual((s.version, s.raw), ("2.1.0", RECORD))
+
+    def test_dropping_id_or_nested_provenance_container_is_refused(self):
+        record_with_claims = (
+            b'{"id":"urn:pya:synthetic:rec:1","name":"Alpha",'
+            b'"claims":[{"claim_id":"urn:pya:synthetic:claim:1"}],'
+            b'"source_id":"urn:pya:synthetic:source:a"}'
+        )
+        for field in ("id", "source_id", "claims"):
+            m = manifest()
+            m["migrations"][0].update(reversible=False, steps=[{"op": "drop", "field": field}])
+            s = mig.initial_state(m, "2.1.0", record_with_claims)
+            with self.subTest(field=field), self.assertRaises(mig.MigrationError) as ctx:
+                mig.migrate(m, s, "3.0.0")
+            self.assertEqual(str(ctx.exception), "id_changed")
+            self.assertEqual((s.version, s.raw), ("2.1.0", record_with_claims))
+
+    def test_state_and_packet_bind_contract_manifest_and_acceptance_ref(self):
+        m = manifest()
+        s = mig.initial_state(m, "2.1.0", RECORD)
+        self.assertEqual((s.contract_id, s.manifest_id),
+                         ("synthetic-contract", "urn:pya:synthetic:manifest:one"))
+        out = mig.migrate(m, s, "3.0.0")
+        self.assertEqual((out.contract_id, out.manifest_id),
+                         ("synthetic-contract", "urn:pya:synthetic:manifest:one"))
+        self.assertEqual(out.packet["contract_id"], "synthetic-contract")
+        self.assertEqual(out.packet["manifest_id"], "urn:pya:synthetic:manifest:one")
+        self.assertEqual(out.packet["consumer_acceptance_ref"], "urn:pya:synthetic:receipt:one")
+        back = mig.rollback(out)
+        self.assertEqual((back.contract_id, back.manifest_id),
+                         ("synthetic-contract", "urn:pya:synthetic:manifest:one"))
+
+        other_contract = manifest()
+        other_contract["contract_id"] = "other-contract"
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.migrate(other_contract, s, "3.0.0")
+        self.assertEqual(str(ctx.exception), "contract_mismatch")
+
+        other_manifest = manifest()
+        other_manifest["manifest_id"] = "urn:pya:synthetic:manifest:two"
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.migrate(other_manifest, s, "3.0.0")
+        self.assertEqual(str(ctx.exception), "manifest_mismatch")
+
+        with self.assertRaises(mig.MigrationError):
+            mig.migrate(m, mig.State("2.1.0", RECORD), "3.0.0")
+
     def test_missing_consumer_acceptance_refused(self):
         m = manifest()
         m["migrations"][0]["consumer_acceptance"] = {"status": "not_accepted", "ref": None, "synthetic": True}
