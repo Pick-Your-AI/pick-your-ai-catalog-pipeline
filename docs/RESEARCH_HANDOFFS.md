@@ -90,3 +90,78 @@ The [CES 2027 source qualification packet](pilots/ces-2027-source-qualification.
 ## Completion
 
 Producer research acceptance, pipeline implementation acceptance, consumer receiving acceptance and production release approval are separate. Record the exact scope of each receipt. A passing validator, merged PR or closed upstream issue does not automatically complete the other three.
+
+## Offline mapping rehearsal proposal (CP-02.02)
+
+This additive proposal supplies a bounded mapping rehearsal for #9. It does not
+change the dated observations above, claim current canonical artifacts were
+inspected, or accept CP-02.01, an implementation owner, research, rights, shared
+semantics, receiving work or production release. These remain separate gates.
+
+| Producer boundary | Mapping/receiving obligation |
+| --- | --- |
+| Research #39: prices | Preserve exact decimal strings, meter, currency, region, version, conditions and uncovered costs; no universal quote or zero-filled unknown. |
+| Research #40: schema | Pin actual reviewed contracts and mappings before real adoption; new kinds and semantics require affected-owner versioned decisions. |
+| Research #41: evidence | Retain provenance, evidence grade, confidence basis, limitations and pinned/current-state context; copying a field does not reproduce a measurement. |
+| Research #42: saved builds | Preserve the separately pinned snapshot, pricebook, ruleset, dependency graph and build-lock tuple; a newer snapshot alone does not expire saved builds. |
+| Research #60 and publication eligibility handoff | Resolve exact source/material/field/use rights and restrictions independently of research or receiving acceptance; preserve current GPUs.io exclusion and separate publication approval. |
+
+`src.intake.handoff_mapping.evaluate_handoff(proposal_bytes, artifacts,
+fixture_decisions_bytes)` accepts immutable exact JSON bytes and a plain dictionary
+of manifest-relative path to bytes, returning deterministic receipt bytes. Only
+its repository-owned schema is loaded at module import. Evaluation performs no
+I/O or callbacks and captures the artifact dictionary before validation. Paths
+are identifiers, never filesystem resolution or credential-bearing locators.
+The separate `synthetic-research-handoff-0.1` proposal and
+`synthetic-research-handoff-decisions-0.1` authority fixture are not adapters for
+`SyntheticIntakeLedger`, onboarding, consumer receipts, generic catalog v0.1, or
+frozen builder v1. No frozen contract import or consumer lock archive is supplied
+by this rehearsal; no actual builder kinds or accepted mappings are inferred.
+
+Only `synthetic-research-record-0.1` revision 1 and
+`synthetic-handoff-projection-0.1` revision 1 with kind `synthetic_component` have
+rehearsal semantics. This name is explicitly fictional. Unknown revisions,
+transforms, target namespaces and broad catalog kinds remain quarantined; the
+fixture cannot put any new concept into frozen builder v1. Future support needs
+an explicit versioned change and affected-owner decisions, never a fallback.
+
+Each artifact carries a synthetic identity, revision, schema and kind plus a
+flat `fields` object of scalar JSON values. Decimal values are exact strings;
+floating-point tokens are unsupported. The evaluator checks every source field
+against the actual supplied bytes. Each must occur exactly once in a mapping or
+an explicit omission (`outside_fixture_projection` or `unsupported_field`).
+Repeated sources, overlapping omissions and duplicate output fields quarantine.
+Only `synthetic-copy-0.1` copies a scalar without coercion. Envelope identity
+fields are provenance rather than projected data; their exact identity remains
+in the proposal hash and observed artifact digest list. Projection data is
+returned only for a fully consistent fixture.
+
+Source, shared-semantics owner, rights and receiver decisions have independent
+references. Every decision binds the SHA256 of the entire exact proposal bytes,
+including producer commit, artifacts and their raw digests, all mapping/omission
+entries, target, use and limitations. Rights require both `retrieval` and the
+requested use. Receiving approval cannot supply rights, and rights cannot supply
+receiving approval. These caller-supplied fixture decisions are unauthenticated
+assertions; regenerating them establishes only local consistency. All actual
+research/owner/rights/receiver/publication/production flags remain false.
+
+Each JSON input is bounded to 65,536 bytes, depth 10 and 4,096 values plus keys;
+there are at most 16 artifacts, 262,144 aggregate artifact bytes, 64 fields per
+artifact, and 64 mappings and omissions each. Duplicate JSON keys, malformed
+UTF-8, nonfinite/fractional numbers and open shapes in the proposal or decision
+bytes raise fixed `HandoffError` diagnostics without parser exception chains.
+Unsafe or colliding artifact paths, wrong argument types and exceeded artifact
+count or aggregate size also raise. A declared artifact whose bytes are present
+but empty, oversized, malformed or not a closed object does not raise: the receipt
+is `quarantined` with reason `invalid_artifact_bytes`. Semantic
+mismatches return `quarantined` with fixed reason codes. Diagnostics do not
+sanitize caller-owned exceptions, traceback locals or argument telemetry.
+
+`examples/synthetic/handoff.json` bundles exact JSON text strings for a fictional
+proposal, artifacts and decisions so the registered validator exercises the same
+runtime byte checks. Local tests cover byte/commit/map mutation, explicit loss,
+incompatibility, separate rights/receiving gates and resource/input boundaries.
+They establish no real source rights or authenticated acceptance. Keep #9 open
+pending accepted prerequisites, exact real producer/owner/consumer evidence,
+independent latest-push review and the selected security-review gate. No client
+implementation, publishing, source retrieval or deployment is authorized here.

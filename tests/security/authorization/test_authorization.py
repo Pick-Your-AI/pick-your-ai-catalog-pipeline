@@ -4,7 +4,7 @@ import json
 import unittest
 
 from src.security.authorization import (DEFAULT_POLICY, REDACTED, AuthorizationError,
-                                        authorize, check_policy, redact, rotate)
+                                        authorize, check_grant, check_policy, redact, rotate)
 
 NOW = "2026-01-01T00:30:00Z"
 
@@ -104,6 +104,22 @@ class AuthorizationTests(unittest.TestCase):
         bad = dict(signer, expires_at="not-a-time")
         with self.assertRaises(AuthorizationError):
             authorize(ask("observation.write"), [grant(), bad], now=NOW, revoked=frozenset({"synthetic:g2"}))
+
+    def test_check_grant_validates_policy_and_unhashable_request_fields_fail_closed(self):
+        with self.assertRaises(AuthorizationError):
+            check_grant(grant(), {})
+        over_max = copy.deepcopy(DEFAULT_POLICY)
+        over_max["max_grant_seconds"] = 86401
+        with self.assertRaises(AuthorizationError):
+            check_grant(grant(expires="2026-01-02T00:00:01Z"), over_max)
+        for bad_req in (
+            ask("observation.write", gid=["synthetic:g1"]),
+            ask(["observation.write"]),
+            ask({"action": "observation.write"}, gid={"id": "x"}),
+        ):
+            with self.subTest(bad_req=bad_req), self.assertRaises(AuthorizationError) as ctx:
+                authorize(bad_req, [grant()], now=NOW)
+            self.assertEqual(str(ctx.exception), "denied")
 
     def test_adapter_binding_rules(self):
         no_adapter = {k: v for k, v in grant().items() if k != "adapter_id"}

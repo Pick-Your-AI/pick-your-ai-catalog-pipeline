@@ -56,6 +56,7 @@ def check_policy(policy: object) -> dict:
 
 
 def check_grant(grant: object, policy: dict) -> dict:
+    policy = check_policy(policy)
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     validator = Draft202012Validator({**schema, "$ref": "#/$defs/grant"})
     if not validator.is_valid(grant):
@@ -99,8 +100,11 @@ def authorize(request: dict, grants: list, *, now: str, policy: dict | None = No
     for roles in roles_by_principal.values():
         if any(pair <= roles for pair in INCOMPATIBLE):
             raise AuthorizationError("incompatible roles for one principal")
-    grant = seen.get(request.get("grant_id"))
+    grant_id = request.get("grant_id")
     action = request.get("action")
+    if type(grant_id) is not str or type(action) is not str:
+        raise AuthorizationError("denied")
+    grant = seen.get(grant_id)
     if grant is None or grant["grant_id"] in revoked or action in NEVER_GRANTED:
         raise AuthorizationError("denied")
     if not _time(grant["issued_at"]) <= when < _time(grant["expires_at"]):

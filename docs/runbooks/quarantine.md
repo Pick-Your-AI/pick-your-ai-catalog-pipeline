@@ -1,5 +1,7 @@
 # Synthetic quarantine and re-entry rehearsal
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/catalog-pipeline-runbooks/quarantine)
+
 Refs [CP-07.02, issue #34](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/34). This is an **offline, partial** prototype, not an accepted quarantine service, operational runbook, source-use authorization or publication gate.
 
 `src/quarantine` records a bounded, immutable tuple of synthetic attempts. Every attempt requires five explicitly supplied per-gate results (schema, identity, evidence, rights and policy). A result is marked `quarantined` with machine-readable failure causes and candidate next actions, or `needs_independent_review` if all five input results pass. **Neither state authorizes publication.** A previous `pass` cannot be reused on re-entry; each of the five gates must supply a fresh synthetic evaluation identity and correction revision must increase. This only checks supplied test metadata; it does not prove a gate was actually run or authorized. The caller is responsible for independent rights, evidence, reviewer and release verification.
