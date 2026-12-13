@@ -1,6 +1,7 @@
 """Synthetic-only CP-10.04 delivery index and object integrity checks.
 
-This module performs no I/O. It does not fetch, host, sign, authenticate or
+This module performs no network or object I/O (aside from reading its
+packaged local schema). It does not fetch, host, sign, authenticate or
 publish anything. It checks bytes that a caller already holds against an index
 entry. Current/latest aliases and anonymous public mirrors are not modeled
 because they await decision D-012; the schema accepts only the explicit value
@@ -24,8 +25,13 @@ class IndexError_(ValueError):
 
 def validate_index(index: object) -> dict:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
     if not Draft202012Validator(schema).is_valid(index):
         raise IndexError_("invalid synthetic delivery index")
+    for entry in index["entries"]:
+        parts = entry["object_path"].split("/")
+        if len(parts) != 3 or parts[0] != "versions" or parts[1] != entry["revision"]:
+            raise IndexError_("object path revision mismatch")
     keys = [(e["artifact_id"], e["revision"]) for e in index["entries"]]
     paths = [e["object_path"] for e in index["entries"]]
     if len(set(keys)) != len(keys) or len(set(paths)) != len(paths):
@@ -69,13 +75,22 @@ def verify_ranges(entry: dict, parts: list) -> dict:
 
     A partial download is never a verified object until the whole is hashed.
     """
+    if not isinstance(parts, (list, tuple)):
+        raise IndexError_("range gap, overlap or invalid part")
+    validated = []
+    for item in parts:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise IndexError_("range gap, overlap or invalid part")
+        offset, chunk = item
+        if type(offset) is not int or offset < 0 or not isinstance(chunk, (bytes, bytearray)):
+            raise IndexError_("range gap, overlap or invalid part")
+        validated.append((offset, bytes(chunk)))
     position = 0
     chunks = []
-    for item in sorted(parts, key=lambda p: p[0]):
-        offset, chunk = item
-        if type(offset) is not int or offset != position or not isinstance(chunk, (bytes, bytearray)):
+    for offset, chunk in sorted(validated, key=lambda p: p[0]):
+        if offset != position:
             raise IndexError_("range gap, overlap or invalid part")
-        chunks.append(bytes(chunk))
+        chunks.append(chunk)
         position += len(chunk)
         if position > entry["size_bytes"]:
             raise IndexError_("incomplete or oversized object")

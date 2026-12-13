@@ -40,9 +40,12 @@ class DeliveryIndexTests(unittest.TestCase):
         e = entry()
         self.assertTrue(verify_ranges(e, [(5, BODY[5:]), (0, BODY[:5])])["verified"])
         for parts in ([(0, BODY[:5])], [(0, BODY[:5]), (6, BODY[6:])],
-                      [(0, BODY[:5]), (4, BODY[4:])], [(0, BODY), (len(BODY), b"x")]):
-            with self.assertRaises(IndexError_):
-                verify_ranges(e, parts)
+                      [(0, BODY[:5]), (4, BODY[4:])], [(0, BODY), (len(BODY), b"x")],
+                      [()], [(0,)], [None], [("0", b"a"), (0, b"b")], [(True, BODY)],
+                      [(0, "not-bytes")], None):
+            with self.subTest(parts=parts):
+                with self.assertRaises(IndexError_):
+                    verify_ranges(e, parts)
 
     def test_unknown_and_withheld_versions_unavailable(self):
         with self.assertRaises(IndexError_):
@@ -62,6 +65,7 @@ class DeliveryIndexTests(unittest.TestCase):
     def test_bad_entries_rejected(self):
         for mutate in (lambda e: e.update(object_path="../etc/passwd"),
                        lambda e: e.update(object_path="versions/r1/a/b"),
+                       lambda e: e.update(object_path="versions/r2/catalog.json"),
                        lambda e: e.update(sha256="A" * 64),
                        lambda e: e.update(size_bytes=-1),
                        lambda e: e.update(attribution=[]),

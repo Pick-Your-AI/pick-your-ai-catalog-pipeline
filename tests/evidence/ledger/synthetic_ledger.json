@@ -1,0 +1,229 @@
+{
+  "schema_version": "0.1-draft",
+  "synthetic": true,
+  "observations": [
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "observation_id": "urn:pya:synthetic:observation:spec-sheet:1",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-lab",
+        "locator": "https://example.invalid/synthetic/fictional-lab/spec",
+        "source_revision": "fictional-fixture-1"
+      },
+      "content_sha256": "9668aefa2b3fe2912967fe4baa33e302af50b71271e5c9c48d2f68bd584de426",
+      "captured_at": "2026-10-01T12:00:00Z",
+      "evidence_class": "Primary documentation",
+      "storage": {
+        "retention": "synthetic_fixture",
+        "location_id": "urn:pya:synthetic:storage:fixture"
+      },
+      "source_use_decision_id": "urn:pya:synthetic:rights:fictional-lab:1"
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "observation_id": "urn:pya:synthetic:observation:vendor-blog:1",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-vendor",
+        "locator": "https://example.invalid/synthetic/fictional-vendor/blog",
+        "source_revision": "fictional-fixture-1"
+      },
+      "content_sha256": "53f2527a8241f2380be5af2d3d4d1ba876bfb634dfebfae03b24b9855ee3806f",
+      "captured_at": "2026-10-02T08:30:00Z",
+      "evidence_class": "Vendor claim",
+      "storage": {
+        "retention": "not_retained"
+      },
+      "source_use_decision_id": null
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "observation_id": "urn:pya:synthetic:observation:bench-run:1",
+      "source": {
+        "source_id": "urn:pya:synthetic:source:fictional-reproducer",
+        "locator": "https://example.invalid/synthetic/fictional-reproducer/run-1",
+        "source_revision": "fictional-fixture-1"
+      },
+      "content_sha256": "e54dbcfa1bafbbc14881a02d095de2b194cda31524da6d2d1545b35d8b8f1f7e",
+      "captured_at": "2026-10-03T09:00:00Z",
+      "evidence_class": "Independent measurement",
+      "storage": {
+        "retention": "synthetic_fixture",
+        "location_id": "urn:pya:synthetic:storage:fixture"
+      },
+      "source_use_decision_id": "urn:pya:synthetic:rights:fictional-reproducer:1"
+    }
+  ],
+  "claims": [
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "spec.context_tokens",
+      "value_type": "integer",
+      "evidence_class": "Primary documentation",
+      "basis": {
+        "reference_kind": "copied_fact",
+        "observation_id": "urn:pya:synthetic:observation:spec-sheet:1",
+        "source_id": "urn:pya:synthetic:source:fictional-lab",
+        "content_sha256": "9668aefa2b3fe2912967fe4baa33e302af50b71271e5c9c48d2f68bd584de426"
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "synthetic_review_receipt",
+        "receipt_id": "urn:pya:synthetic:review:fixture-1"
+      },
+      "value": 4096,
+      "unit": "tokens"
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:2",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "spec.context_tokens",
+      "value_type": "integer",
+      "evidence_class": "Vendor claim",
+      "basis": {
+        "reference_kind": "vendor_claim",
+        "observation_id": "urn:pya:synthetic:observation:vendor-blog:1",
+        "source_id": "urn:pya:synthetic:source:fictional-vendor",
+        "content_sha256": "53f2527a8241f2380be5af2d3d4d1ba876bfb634dfebfae03b24b9855ee3806f"
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "unreviewed"
+      },
+      "value": 8192,
+      "unit": "tokens"
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:3",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "perf.tokens_per_second",
+      "value_type": "decimal",
+      "evidence_class": "Independent measurement",
+      "basis": {
+        "reference_kind": "reproduced_observation",
+        "observation_id": "urn:pya:synthetic:observation:bench-run:1",
+        "source_id": "urn:pya:synthetic:source:fictional-reproducer",
+        "content_sha256": "e54dbcfa1bafbbc14881a02d095de2b194cda31524da6d2d1545b35d8b8f1f7e"
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "unreviewed"
+      },
+      "value": "41.5",
+      "unit": "tokens/s"
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:4",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "spec.context_ktokens",
+      "value_type": "decimal",
+      "evidence_class": "Primary documentation",
+      "basis": {
+        "reference_kind": "calculation",
+        "rule_id": "urn:pya:synthetic:rule:tokens-to-ktokens",
+        "rule_version": "0.1.0",
+        "input_claim_ids": [
+          "urn:pya:synthetic:model_release:synthetic-model:1:claim:1"
+        ]
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "unreviewed"
+      },
+      "value": "4.096",
+      "unit": "thousand tokens"
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:5",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "evidence.energy_per_token",
+      "value_type": "unknown",
+      "evidence_class": "Estimate",
+      "basis": {
+        "reference_kind": "calculation",
+        "rule_id": "urn:pya:synthetic:rule:energy-estimate",
+        "rule_version": "0.1.0",
+        "input_claim_ids": [
+          "urn:pya:synthetic:model_release:synthetic-model:1:claim:3",
+          "urn:pya:synthetic:model_release:synthetic-model:1:claim:6"
+        ]
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "unreviewed"
+      },
+      "unknown_reason": "Synthetic power input is unknown, so the estimate stays unknown."
+    },
+    {
+      "schema_version": "0.1-draft",
+      "synthetic": true,
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:6",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "perf.power_watts",
+      "value_type": "unknown",
+      "evidence_class": "Vendor claim",
+      "basis": {
+        "reference_kind": "vendor_claim",
+        "observation_id": "urn:pya:synthetic:observation:vendor-blog:1",
+        "source_id": "urn:pya:synthetic:source:fictional-vendor",
+        "content_sha256": "53f2527a8241f2380be5af2d3d4d1ba876bfb634dfebfae03b24b9855ee3806f"
+      },
+      "conditions": [
+        "Synthetic fixture only; no empirical or deployment meaning."
+      ],
+      "review": {
+        "state": "unreviewed"
+      },
+      "unknown_reason": "The fictional vendor text gives no power figure."
+    }
+  ],
+  "release_fields": [
+    {
+      "release_id": "urn:pya:synthetic:release:offline-ledger-1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "spec.context_tokens",
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:1"
+    },
+    {
+      "release_id": "urn:pya:synthetic:release:offline-ledger-1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "perf.tokens_per_second",
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:3"
+    },
+    {
+      "release_id": "urn:pya:synthetic:release:offline-ledger-1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "spec.context_ktokens",
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:4"
+    },
+    {
+      "release_id": "urn:pya:synthetic:release:offline-ledger-1",
+      "record_id": "urn:pya:synthetic:model_release:synthetic-model:1",
+      "path": "evidence.energy_per_token",
+      "claim_id": "urn:pya:synthetic:model_release:synthetic-model:1:claim:5"
+    }
+  ]
+}

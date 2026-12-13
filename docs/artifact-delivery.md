@@ -6,7 +6,7 @@ This is a **proposed offline contract only**. It is not a hosted channel, a mirr
 
 `schemas/delivery-index.schema.json` describes an index of immutable artifact versions. Each entry pins the artifact ID, revision, release manifest ID, a relative object path under `versions/<revision>/`, the SHA-256 hash, the exact size, a media type, attribution and a field-eligibility marker. The marker is always `synthetic_not_a_rights_grant`. Entries carry no URL and no credential.
 
-`src/delivery/artifact_index.py` checks bytes that a caller already holds. It does no I/O.
+`src/delivery/artifact_index.py` checks bytes that a caller already holds. It reads only its packaged local schema file and performs no network or object I/O.
 
 - `lookup` returns one exact version. An unknown or withheld version is unavailable.
 - `etag` gives a strong ETag from the content hash only.

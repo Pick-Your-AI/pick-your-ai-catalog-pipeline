@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/main/schemas/claim.schema.json",
+  "title": "Synthetic draft field-level claim with provenance basis (CP-06.01)",
+  "description": "Draft proposal for offline tests only. A claim gives one value for one record field and states its basis: one source observation, or a versioned transformation of other claims. Evidence class is stored here; confidence is a separate CP-06.02 axis and is not stored here.",
+  "$defs": {
+    "identifier": {"type": "string", "maxLength": 160, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,140}$(?![\\s\\S])"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$(?![\\s\\S])"},
+    "observation_basis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reference_kind", "observation_id", "source_id", "content_sha256"],
+      "properties": {
+        "reference_kind": {"enum": ["copied_fact", "vendor_claim", "reproduced_observation"]},
+        "observation_id": {"$ref": "#/$defs/identifier"},
+        "source_id": {"$ref": "#/$defs/identifier"},
+        "content_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "calculation_basis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reference_kind", "rule_id", "rule_version", "input_claim_ids"],
+      "properties": {
+        "reference_kind": {"const": "calculation"},
+        "rule_id": {"$ref": "#/$defs/identifier"},
+        "rule_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"},
+        "input_claim_ids": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "claim_id", "record_id", "path", "value_type", "evidence_class", "basis", "conditions", "review"],
+  "properties": {
+    "schema_version": {"const": "0.1-draft"},
+    "synthetic": {"const": true},
+    "claim_id": {"$ref": "#/$defs/identifier"},
+    "record_id": {"$ref": "#/$defs/identifier"},
+    "path": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_.-]{0,127}$(?![\\s\\S])"},
+    "value_type": {"enum": ["string", "integer", "decimal", "boolean", "unknown"]},
+    "value": {"type": ["string", "integer", "boolean"]},
+    "unknown_reason": {"$ref": "#/$defs/text"},
+    "unit": {"$ref": "#/$defs/text"},
+    "evidence_class": {"enum": ["Primary documentation", "Vendor claim", "Independent measurement", "Estimate"]},
+    "basis": {"oneOf": [{"$ref": "#/$defs/observation_basis"}, {"$ref": "#/$defs/calculation_basis"}]},
+    "conditions": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/text"}},
+    "review": {
+      "description": "Decision trace. A synthetic review receipt never satisfies a real review or publication gate.",
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"const": "unreviewed"}}},
+        {"type": "object", "additionalProperties": false, "required": ["state", "receipt_id"], "properties": {"state": {"const": "synthetic_review_receipt"}, "receipt_id": {"$ref": "#/$defs/identifier"}}}
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"value_type": {"const": "unknown"}}},
+      "then": {"required": ["unknown_reason"], "not": {"required": ["value"]}},
+      "else": {"required": ["value"], "not": {"required": ["unknown_reason"]}}
+    },
+    {"if": {"properties": {"value_type": {"const": "integer"}}}, "then": {"properties": {"value": {"type": "integer"}}}},
+    {"if": {"properties": {"value_type": {"const": "boolean"}}}, "then": {"properties": {"value": {"type": "boolean"}}}},
+    {"if": {"properties": {"value_type": {"const": "string"}}}, "then": {"properties": {"value": {"type": "string", "minLength": 1, "maxLength": 200}}}},
+    {"if": {"properties": {"value_type": {"const": "decimal"}}}, "then": {"properties": {"value": {"type": "string", "pattern": "^-?(0|[1-9][0-9]{0,30})(\\.[0-9]{1,30})?$(?![\\s\\S])"}}}}
+  ]
+}
