@@ -145,6 +145,12 @@ def derive_estimate(request: Mapping[str, Any]) -> dict:
     hours = _dec(draft["scenario"]["horizon_hours"])
     if hours == 0:
         raise EstimateError("horizon must be positive")
+    for role in _ROLES:
+        item = by_role[role]
+        if item["state"] != "unknown":
+            _, hi = _bounds(item)
+            if role == "utilization" and hi > 1:
+                raise EstimateError("utilization is above one")
     components, reasons, assumed = [], [], False
     low_total = high_total = Decimal(0)
     try:

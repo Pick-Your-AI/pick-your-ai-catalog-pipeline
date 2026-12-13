@@ -116,6 +116,12 @@ class DeriveTests(unittest.TestCase):
         bad = request(); bad["extra"] = 1; cases.append(bad)
         bad = request(); bad["inputs"][0]["fact_ref"] = "https://example.invalid/x"; cases.append(bad)
         bad = request(); bad["inputs"][0]["state"] = "measured"; bad["inputs"][0]["value"] = None; cases.append(bad)
+        bad = request(excluded=("labor", "energy")); bad["inputs"][1] = assumed("utilization", "0.9", "0.5"); cases.append(bad)
+        bad = request(excluded=("labor", "energy")); bad["inputs"][1] = assumed("utilization", "0.5", "1.5"); cases.append(bad)
+        bad = request(excluded=("labor", "energy")); bad["inputs"][1] = measured("utilization", "1.5"); cases.append(bad)
+        bad = request(excluded=("labor",)); bad["inputs"][2] = unknown("power_draw"); bad["inputs"][1] = assumed("utilization", "0.5", "1.5"); cases.append(bad)
+        bad = request(excluded=("labor",)); bad["inputs"][2] = unknown("power_draw"); bad["inputs"][1] = assumed("utilization", "0.9", "0.5"); cases.append(bad)
+        bad = request(excluded=("labor",)); bad["inputs"][-1] = assumed("labor", "5", "2"); cases.append(bad)
         for case in cases:
             with self.assertRaises(EstimateError):
                 derive_estimate(case)
