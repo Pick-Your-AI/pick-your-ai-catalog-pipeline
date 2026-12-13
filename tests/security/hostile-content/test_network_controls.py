@@ -149,11 +149,19 @@ class ResolvedAddressTests(unittest.TestCase):
                 self.refuse([address])
 
     def test_ipv6_wrappers_of_ipv4_are_refused(self):
-        # IPv4-mapped, NAT64 (Python 3.12.3 reports 64:ff9b::7f00:1 as global),
-        # 6to4 and Teredo all carry an IPv4 target inside an IPv6 address.
-        for address in ("::ffff:127.0.0.1", "::ffff:1.1.1.1", "64:ff9b::7f00:1",
-                        "64:ff9b::a9fe:a9fe", "64:ff9b:1::1", "2002:7f00:1::1",
-                        "2001:0:4136:e378:8000:63bf:3fff:fdd2"):
+        # IPv4-compatible, IPv4-mapped, IPv4-translated, NAT64 (Python 3.12.3
+        # reports 64:ff9b::7f00:1 as global), 6to4 and Teredo all carry an IPv4
+        # target inside an IPv6 address.
+        for address in ("::127.0.0.1", "::169.254.169.254", "::10.0.0.1",
+                        "::ffff:127.0.0.1", "::ffff:1.1.1.1",
+                        "::ffff:0:127.0.0.1", "::ffff:0:169.254.169.254",
+                        "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1",
+                        "2002:7f00:1::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"):
+            with self.subTest(address=address):
+                self.refuse([address])
+
+    def test_reserved_non_global_unicast_ipv6_is_refused(self):
+        for address in ("1000::1", "5f00::1", "8000::1"):
             with self.subTest(address=address):
                 self.refuse([address])
 

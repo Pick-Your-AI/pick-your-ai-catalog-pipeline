@@ -84,13 +84,19 @@ class DisplayTextTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_SENTINEL", str(ctx.exception))
 
     def test_hidden_characters_are_refused(self):
-        self.refuse("PRIVATE_SENTINEL‮gnp.exe", "bidi_control")
-        self.refuse("PRIVATE_SENTINEL⁦x⁩", "bidi_control")
+        self.refuse("PRIVATE_SENTINEL\u202egnp.exe", "bidi_control")
+        self.refuse("PRIVATE_SENTINEL\u2066x\u2069", "bidi_control")
         self.refuse("PRIVATE_SENTINEL\x00", "control_or_unassigned")
         self.refuse("PRIVATE_SENTINEL\x1b[31m", "control_or_unassigned")
-        self.refuse("PRIVATE_SENTINEL", "control_or_unassigned")
+        self.refuse("PRIVATE_SENTINEL\ue000", "control_or_unassigned")
         self.refuse("PRIVATE_SENTINEL\ud800", "control_or_unassigned")
         self.refuse("PRIVATE_SENTINEL\r", "control_or_unassigned")
+
+    def test_all_bidi_controls_are_refused_and_escaped_in_source(self):
+        for codepoint in (0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C,
+                          0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069):
+            with self.subTest(codepoint=hex(codepoint)):
+                self.refuse("PRIVATE_SENTINEL" + chr(codepoint), "bidi_control")
 
     def test_type_and_length(self):
         self.refuse(b"x", "not_text")

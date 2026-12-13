@@ -44,11 +44,15 @@ _DENIED_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
     "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
     "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
     "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
-    # IPv4-mapped, NAT64, 6to4 and Teredo can carry any IPv4 address: deny all.
-    "::/128", "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48",
+    # IPv4-compatible, IPv4-mapped, IPv4-translated, NAT64, 6to4 and Teredo
+    # can carry any IPv4 address: deny all.
+    "::/128", "::1/128", "::/96", "::ffff:0:0/96", "::ffff:0:0:0/96",
+    "64:ff9b::/96", "64:ff9b:1::/48",
     "100::/64", "2001::/32", "2001:db8::/32", "2002::/16", "fc00::/7",
     "fe80::/10", "fec0::/10", "ff00::/8",
 ))
+
+_IPV6_GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
 
 
 class UnsafeDestinationError(ValueError):
@@ -185,7 +189,9 @@ def _denied(address) -> bool:
     if any(address in network for network in _DENIED_NETWORKS
            if network.version == address.version):
         return True
-    return not address.is_global
+    if address.version == 6 and address not in _IPV6_GLOBAL_UNICAST:
+        return True
+    return not address.is_global or address.is_reserved
 
 
 def check_resolved_addresses(host, addresses):
