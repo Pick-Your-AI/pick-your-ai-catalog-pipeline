@@ -14,7 +14,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.reconciliation import ReconciliationError, _synthetic, _validate_report
+from src.reconciliation import (
+    ReconciliationError,
+    _REPORT_KEYS,
+    _object,
+    _synthetic,
+    _validate_report,
+)
 
 _MAX_REPORTS = 64
 _MODES = ("full", "incremental")
@@ -29,10 +35,9 @@ _PERSISTENT_ACTIONS = {
 
 
 def _report(report: Any) -> dict[str, Any]:
-    # Exact built-in dict before any key access, as in the scan assessor.
-    if type(report) is not dict:
-        raise ReconciliationError("health: exact dictionary report required")
-    mode = report.get("mode")
+    # Validate exact built-in dict shape and str key types before reading any key.
+    _object(report, _REPORT_KEYS, "health report")
+    mode = report["mode"]
     if type(mode) is not str or mode not in _MODES:
         raise ReconciliationError("health: full or incremental report required")
     _validate_report(report, mode)
@@ -75,12 +80,16 @@ def assess_source_health(reports: list[dict[str, Any]], *,
             streak += 1
 
     last_complete = last_complete_full = None
+    gap_open = False
     for index, report in enumerate(history):
         if report["window_complete"]:
             last_complete = index
             if report["mode"] == "full":
                 last_complete_full = index
-    previous_incomplete = len(history) > 1 and not history[-2]["window_complete"]
+                if index < len(history) - 1:
+                    gap_open = False
+        elif index < len(history) - 1:
+            gap_open = True
 
     persistent = failure is not None and failure != "quota_paused" and streak >= persistent_after
     if failure == "quota_paused":
@@ -93,10 +102,10 @@ def assess_source_health(reports: list[dict[str, Any]], *,
         action = latest["next_action"]
     elif not latest["window_complete"]:
         state, action = "partial", "resume_from_next_cursor_if_rights_allow"
-    elif previous_incomplete and latest["mode"] == "incremental":
+    elif gap_open and latest["mode"] == "incremental":
         # An incremental window cannot show that the outage missed no events.
         state, action = "recovered", "run_complete_full_scan_to_close_gap_window"
-    elif previous_incomplete:
+    elif gap_open:
         state, action = "recovered", "review_observations_from_recovered_window"
     else:
         state, action = "healthy", "retain_observations_for_independent_review"
@@ -105,8 +114,10 @@ def assess_source_health(reports: list[dict[str, Any]], *,
     reasons = []
     if state != "healthy":
         reasons.append(state)
-    if latest["prior_count_changed"] is True:
+    if count_changes:
         reasons.append("record_count_changed")
+    if last_complete_full is None:
+        reasons.append("missing_full_baseline")
     return {
         "schema_version": latest["schema_version"],
         "synthetic": True,

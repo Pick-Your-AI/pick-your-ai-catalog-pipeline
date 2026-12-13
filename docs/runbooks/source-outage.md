@@ -1,5 +1,7 @@
 # Source reconciliation and outage (offline draft)
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/catalog-pipeline-runbooks/source-outage)
+
 This runbook documents a **synthetic-only** scan assessor and source-health history reader for CP-11.03 (#55). `src/reconciliation/assess_scan()` accepts explicit fictitious cursor pages; it performs no requests, scheduling, retries, persistence, rights checks, publication, deletion or notifications. All outputs are marked `synthetic=true` and `publication_eligible=false`. No source is approved or live. The current predecessor gates are #53 (source-specific freshness policy) and #21 (durable, rights-aware jobs/checkpoints).
 
 ## Offline exercise
@@ -18,14 +20,14 @@ Run `python -m unittest discover -s tests/reconciliation -v` from the repository
 
    | State | Meaning | Next action |
    | --- | --- | --- |
-   | `healthy` | Latest window is complete and the scan before it was complete too. | Retain observations for independent review. |
+   | `healthy` | Latest window is complete and no incomplete scan remains unclosed since the last complete full scan. | Retain observations for independent review. |
    | `partial` | Latest window stopped with no failure. | Resume from the proposed cursor if rights allow. |
    | `degraded` / `escalate` | Latest scan failed; fewer than `persistent_after` scans in a row had the same failure. `escalate` keeps the per-scan retry budget result. | The latest report's own action. |
    | `persistent_failure` | The same parse, link or transport failure in at least `persistent_after` scans in a row. | Parse error: repair the adapter and requalify the parser before resume. Broken link: review the source locator; do not infer removal. Transport error: escalate. |
    | `quota_paused` | Latest scan stopped at a quota pause. A quota pause never becomes a persistent failure. | Wait for a verified reset and recheck rights. |
-   | `recovered` | Latest window is complete after an incomplete scan. | Full scan: review observations from the recovered window. Incremental scan: run a complete full scan to close the gap window, because an incremental window cannot show that the outage missed no events. |
+   | `recovered` | Latest window is complete while an earlier incomplete scan has not yet been closed by a complete full scan. | Full scan: review observations from the recovered window. Incremental scan: run a complete full scan to close the gap window, because incremental windows cannot show that the outage missed no events. |
 
-   The result also gives the last complete scan, the last complete full scan, scans since that full scan, and every scan with a record-count change. A count change is a review reason, never a deletion. The resume cursor is a proposal (`resume_cursor_committed=false`). Source health is separate from freshness policy: `freshness_status_changed` is always `false`, and a health state never makes a fact stale or current. The report order is the caller's declaration; reports carry no execution time, so the function cannot prove the order or that any scan ran.
+   The result also gives the last complete scan, the last complete full scan, scans since that full scan, and every scan with a record-count change. Retained count changes (`record_count_changed`) and histories without a complete full baseline (`missing_full_baseline`) stay in `review_reasons` with `health_review_required=true`. A count change is a review reason, never a deletion. The resume cursor is a proposal (`resume_cursor_committed=false`). Source health is separate from freshness policy: `freshness_status_changed` is always `false`, and a health state never makes a fact stale or current. The report order is the caller's declaration; reports carry no execution time, so the function cannot prove the order or that any scan ran.
 
 6. Before any production integration, obtain accepted source policy and permissions, checkpoint idempotency/recovery proof, independent reviewer approval, exact source-health metrics, operator runbooks and receiving-owner acceptance. A green fixture test cannot substitute for them.
 

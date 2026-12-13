@@ -164,6 +164,63 @@ class SourceHealthTests(unittest.TestCase):
         self.assertEqual(history, before)
         self.assertEqual(first, assess_source_health(deepcopy(history), persistent_after=2))
 
+    def test_recovery_gap_stays_open_across_incrementals_until_complete_full_scan(self):
+        history = [
+            report(1),
+            report(2, status="quota_paused"),
+            report(3, mode="incremental"),
+            report(4, mode="incremental"),
+        ]
+        second_inc = assess_source_health(history, persistent_after=2)
+        self.assertEqual(second_inc["state"], "recovered")
+        self.assertEqual(second_inc["next_action"], "run_complete_full_scan_to_close_gap_window")
+        self.assertTrue(second_inc["health_review_required"])
+        self.assertIn("recovered", second_inc["review_reasons"])
+
+        closing_full = assess_source_health(history + [report(5)], persistent_after=2)
+        self.assertEqual(closing_full["state"], "recovered")
+        self.assertEqual(closing_full["next_action"], "review_observations_from_recovered_window")
+        self.assertTrue(closing_full["health_review_required"])
+
+        after_close = assess_source_health(history + [report(5), report(6)], persistent_after=2)
+        self.assertEqual(after_close["state"], "healthy")
+        self.assertFalse(after_close["health_review_required"])
+
+    def test_earlier_count_change_stays_in_review_reasons_after_later_unchanged_scan(self):
+        history = [
+            report(1, ids=("record:a", "record:b")),
+            report(2, prior=2),
+            report(3, prior=1),
+        ]
+        result = assess_source_health(history, persistent_after=2)
+        self.assertEqual(result["state"], "healthy")
+        self.assertEqual(result["count_change_scan_ids"], [BASE + "scan:2"])
+        self.assertIn("record_count_changed", result["review_reasons"])
+        self.assertTrue(result["health_review_required"])
+
+    def test_incremental_only_history_flags_missing_full_baseline(self):
+        history = [report(1, mode="incremental"), report(2, mode="incremental")]
+        result = assess_source_health(history, persistent_after=2)
+        self.assertEqual(result["state"], "healthy")
+        self.assertEqual(result["scans_since_complete_full"], 2)
+        self.assertIsNone(result["last_complete_full_scan_id"])
+        self.assertIn("missing_full_baseline", result["review_reasons"])
+        self.assertTrue(result["health_review_required"])
+
+    def test_non_string_colliding_dict_key_fails_before_eq(self):
+        class CollidingKey:
+            def __hash__(self):
+                return hash("mode")
+
+            def __eq__(self, other):
+                raise AssertionError("custom __eq__ should never run")
+
+        bad = deepcopy(report(1))
+        del bad["mode"]
+        bad[CollidingKey()] = "full"
+        with self.assertRaises(ReconciliationError):
+            assess_source_health([bad], persistent_after=2)
+
 
 if __name__ == "__main__":
     unittest.main()

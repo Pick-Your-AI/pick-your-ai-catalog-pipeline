@@ -1,5 +1,7 @@
 # Catalog Pipeline charter
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/charters-and-governance/catalog-pipeline-charter)
+
 ## Mission
 
 Provide a shared, auditable path from permitted AI research inputs to normalized, evidence-linked, reviewed and reproducible catalog releases for Pick Your AI consumers. The implementation supports the organization-wide research ecosystem rather than treating language-model listings as its permanent scope.
