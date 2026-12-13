@@ -23,7 +23,7 @@ class DecimalTests(unittest.TestCase):
         self.assertEqual(normalize_decimal("-0.0")["canonical"], "0.0")
 
     def test_rejects_locale_dependent_or_special_input(self):
-        for bad in ("1,234.50", "1.234,50", "NaN", "Infinity", "", " 1", "1e", "0x10", "1_000",
+        for bad in ("1,234.50", "1.234,50", "NaN", "Infinity", "", " 1", "1\n", "1e", "0x10", "1_000",
                     "1e99999", "١٢٣"):
             with self.subTest(bad=bad):
                 with self.assertRaises(NormalizationError):
@@ -47,6 +47,8 @@ class QuantityTests(unittest.TestCase):
             normalize_quantity("5", "parsec", "information")
         with self.assertRaises(NormalizationError):
             normalize_quantity("5", "GB", "mass")
+        with self.assertRaises(NormalizationError):
+            normalize_quantity("5", "B", "information", "")
 
     def test_inexact_conversion_rejected(self):
         with self.assertRaises(NormalizationError):
@@ -112,12 +114,14 @@ class DateTests(unittest.TestCase):
         self.assertEqual(normalize_date("03/04/2026", "mdy")["canonical"], "2026-03-04")
 
     def test_impossible_and_unparseable_dates_rejected(self):
-        for bad in ("2026-02-30", "2026-13-01", "yesterday", "2026-2-3", "20260203", ""):
+        for bad in ("2026-02-30", "2026-13-01", "yesterday", "2026-2-3", "20260203", "", "2026-02-28\n"):
             with self.subTest(bad=bad):
                 with self.assertRaises(NormalizationError):
                     normalize_date(bad)
         with self.assertRaises(NormalizationError):
             normalize_date("31/02/2026", "dmy")
+        with self.assertRaises(NormalizationError):
+            normalize_date("03/04/2026\n", "dmy")
 
     def test_datetime_requires_offset_and_converts_to_utc(self):
         self.assertEqual(normalize_datetime("2026-01-01T10:00:00+02:00")["canonical"],
@@ -125,7 +129,8 @@ class DateTests(unittest.TestCase):
         self.assertEqual(normalize_datetime("2026-01-01T00:00:00.500Z")["canonical"],
                          "2026-01-01T00:00:00.5Z")
         for bad in ("2026-01-01T10:00:00", "2026-01-01 10:00:00Z", "2026-01-01T25:00:00Z",
-                    "2026-01-01T10:00:00+25:00"):
+                    "2026-01-01T10:00:00+25:00", "2026-01-01T10:00:00Z\n",
+                    "0001-01-01T00:00:00+02:00", "9999-12-31T23:59:59-02:00"):
             with self.subTest(bad=bad):
                 with self.assertRaises(NormalizationError):
                     normalize_datetime(bad)
@@ -137,7 +142,7 @@ class VersionAndTextTests(unittest.TestCase):
         self.assertEqual((r["canonical"], r["minor"], r["prerelease"]), ("1.10.0-rc.1+build.5", 10, "rc.1"))
 
     def test_non_semver_not_coerced(self):
-        for bad in ("1.10", "v1.2.3", "01.2.3", "latest", ""):
+        for bad in ("1.10", "v1.2.3", "01.2.3", "latest", "", "1.2.3\n"):
             with self.subTest(bad=bad):
                 with self.assertRaises(NormalizationError):
                     normalize_version(bad)
@@ -149,8 +154,10 @@ class VersionAndTextTests(unittest.TestCase):
 
     def test_case_is_not_changed_and_controls_rejected(self):
         self.assertEqual(normalize_text("LLaMA")["canonical"], "LLaMA")
-        with self.assertRaises(NormalizationError):
-            normalize_text("a\x00b")
+        for bad in ("a\x00b", "", "   ", "\u00a0"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(NormalizationError):
+                    normalize_text(bad)
 
 
 class FieldRecordTests(unittest.TestCase):
@@ -169,8 +176,8 @@ class FieldRecordTests(unittest.TestCase):
             self.assertIsNone(o["input"])
 
     def test_state_value_mismatch_rejected(self):
-        for args in (("text", "present", None), ("text", "present", ""), ("text", "unknown", "x"),
-                     ("text", "empty", "x")):
+        for args in (("text", "present", None), ("text", "present", ""), ("text", "present", "   "),
+                     ("text", "unknown", "x"), ("text", "empty", "x")):
             with self.subTest(args=args):
                 with self.assertRaises(NormalizationError):
                     normalize_field(*args)

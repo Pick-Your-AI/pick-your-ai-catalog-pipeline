@@ -37,16 +37,16 @@ _UNITS = {
 }
 _BASE = {"information": "B", "power": "W", "duration": "ms"}
 
-_DECIMAL_RE = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
-_ISO_DATE_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
-_SLASH_DATE_RE = re.compile(r"^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$")
+_DECIMAL_RE = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
+_ISO_DATE_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})\Z")
+_SLASH_DATE_RE = re.compile(r"^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})\Z")
 _ISO_DATETIME_RE = re.compile(
     r"^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?"
-    r"(Z|[+-][0-9]{2}:[0-9]{2})$")
+    r"(Z|[+-][0-9]{2}:[0-9]{2})\Z")
 _SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?"
-    r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
+    r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\Z")
 
 
 class NormalizationError(ValueError):
@@ -107,11 +107,11 @@ def normalize_quantity(text: str, unit: str, dimension: str, target_unit: str | 
     A unit outside the stated dimension is rejected. A conversion that cannot
     be written as an exact decimal is rejected. A unit is never inferred.
     """
-    if dimension not in _UNITS:
+    if not isinstance(dimension, str) or dimension not in _UNITS:
         _reject("unknown dimension")
     table = _UNITS[dimension]
-    target = target_unit or _BASE[dimension]
-    if unit not in table or target not in table:
+    target = _BASE[dimension] if target_unit is None else target_unit
+    if not isinstance(unit, str) or not isinstance(target, str) or unit not in table or target not in table:
         _reject("unit not in dimension")
     value = _decimal_exact(text)
     # Early stop for a non-zero value that no unit factor (at most 2**40) can
@@ -174,9 +174,9 @@ def normalize_datetime(text: str) -> dict:
             offset = (1 if zone[0] == "+" else -1) * timedelta(hours=oh, minutes=om)
         local = datetime(base.year, base.month, base.day, int(hh), int(mm), int(ss),
                          tzinfo=timezone(offset))
-    except ValueError:
+        utc = local.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         _reject("invalid datetime or missing offset")
-    utc = local.astimezone(timezone.utc)
     fraction = (frac or "").rstrip("0")
     canonical = utc.strftime("%Y-%m-%dT%H:%M:%S") + ("." + fraction if fraction else "") + "Z"
     return {"canonical": canonical, "interpretation": "iso8601-offset", "source_offset": zone}
@@ -204,6 +204,8 @@ def normalize_text(text: str) -> dict:
     if any(unicodedata.category(c) in ("Cc", "Cs", "Co", "Cn") for c in text):
         _reject("invalid text")
     out = unicodedata.normalize("NFC", text).strip()
+    if not out:
+        _reject("invalid text")
     return {"canonical": out, "unicode_form": "NFC"}
 
 
