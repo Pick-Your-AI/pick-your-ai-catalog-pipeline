@@ -95,7 +95,7 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
             raise CorrectionError("A correction must change the object or the recorded outcome")
 
     needed = _STAGE_BEFORE.get(event["stage"])
-    if needed is not None and event["outcome"] == "succeeded" and event["kind"] != "correction":
+    if needed is not None and event["outcome"] == "succeeded":
         prior = [old for _, old in decoded
                  if old["kind"] == event["kind"] and old["stage"] == needed
                  and old["outcome"] == "succeeded" and old["event_id"] not in replaced

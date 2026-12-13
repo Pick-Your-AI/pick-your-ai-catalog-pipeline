@@ -164,6 +164,36 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[1]["superseded_by"], "urn:pya:synthetic:event:3")
 
+    def test_correction_cannot_bypass_stage_order_or_reviewer_separation(self):
+        log = self.failed_log()
+        ref = log.ref(1)
+        for stage, role, actor in (
+            ("accepted", "system", "a"),
+            ("accepted", "reviewer", "r"),
+            ("released", "system", "a"),
+        ):
+            with self.subTest(stage=stage, role=role, actor=actor), self.assertRaises(CorrectionError):
+                log.add(event(2, stage, kind="correction", actor=actor, role=role,
+                              data=V2, start="2026-02-01T00:00:00Z", reason="bypass",
+                              supersedes=ref), data=V2)
+
+        log.add(event(2, "attempted", kind="correction", actor="a", data=V2,
+                      start="2026-02-01T00:00:00Z", reason="fix", supersedes=ref), data=V2)
+        log.add(event(3, "attempted", kind="review", actor="a", outcome="failed",
+                      data=V2, start="2026-02-02T00:00:00Z", reason="retry failed"), data=V2)
+        with self.assertRaises(CorrectionError):  # non-reviewer role
+            log.add(event(4, "accepted", kind="correction", actor="r", role="system",
+                          data=V2, start="2026-02-03T00:00:00Z", reason="accept",
+                          supersedes=log.ref(3)), data=V2)
+        with self.assertRaises(CorrectionError):  # reuses attempt actor
+            log.add(event(4, "accepted", kind="correction", actor="a", role="reviewer",
+                          data=V2, start="2026-02-03T00:00:00Z", reason="accept",
+                          supersedes=log.ref(3)), data=V2)
+        log.add(event(4, "accepted", kind="correction", actor="r", role="reviewer",
+                      data=V2, start="2026-02-03T00:00:00Z", reason="accept",
+                      supersedes=log.ref(3)), data=V2)
+        self.assertEqual(len(log.entries), 4)
+
     def test_tampering_is_detected(self):
         log = self.failed_log()
         log.add(event(2, kind="correction", data=V2, reason="r", supersedes=log.ref(1),
