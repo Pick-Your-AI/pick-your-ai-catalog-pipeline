@@ -95,6 +95,59 @@ class RightsChangeTests(unittest.TestCase):
             affected(D1, broken)
         with self.assertRaises(RightsChangeError):
             affected(D1, [])
+        for bad_kind in (None, "not-a-list", 123):
+            bad_inv = deepcopy(INVENTORY)
+            bad_inv["snapshot"] = bad_kind
+            with self.assertRaises(RightsChangeError):
+                affected(D1, bad_inv)
+        bad_dec = deepcopy(INVENTORY)
+        bad_dec["snapshot"][0]["decision_ids"] = ["not-a-urn"]
+        with self.assertRaises(RightsChangeError):
+            affected(D1, bad_dec)
+
+    def test_rejects_invalid_timestamps_and_non_utc_offsets(self):
+        ledger = RightsLedger()
+        ledger.record(event(effective="2026-11-20T10:00:00Z"))
+        snap = INVENTORY["snapshot"][0]
+        for bad_at in ("", "2026-11-20", "2026-11-20T09:00:00-05:00", "2026-02-30T00:00:00Z", None):
+            with self.subTest(bad_at=bad_at):
+                with self.assertRaises(RightsChangeError):
+                    ledger.stopped(D1, bad_at)
+                with self.assertRaises(RightsChangeError):
+                    ledger.stopped_decisions(bad_at)
+                with self.assertRaises(RightsChangeError):
+                    may_publish(snap, ledger, bad_at)
+        with self.assertRaises(RightsChangeError):
+            check_event(event(effective="2026-02-30T00:00:00Z"))
+
+    def test_may_publish_fails_closed_on_non_mapping_and_non_urn_decisions(self):
+        ledger = RightsLedger()
+        for bad_item in (None, [], "x", {"decision_ids": [""]}, {"decision_ids": ["urn:pya:real:1"]}):
+            self.assertFalse(may_publish(bad_item, ledger, "2026-11-20T00:00:00Z"))
+
+    def test_ledger_record_and_history_are_immutable(self):
+        ledger = RightsLedger()
+        ev = event(effective="2026-11-20T00:00:00Z")
+        ret = ledger.record(ev)
+        ev["effective_at"] = "2099-01-01T00:00:00Z"
+        ev["evidence_refs"].append("urn:pya:synthetic:evidence:caller")
+        ret["change_kind"] = "expiry"
+        ret["evidence_refs"].append("urn:pya:synthetic:evidence:returned")
+        hist = ledger.history(D1)
+        hist[0]["decision_id"] = D2
+        self.assertEqual(ledger.history(D1)[0]["effective_at"], "2026-11-20T00:00:00Z")
+        self.assertEqual(ledger.history(D1)[0]["change_kind"], "withdrawal")
+        self.assertEqual(ledger.history(D1)[0]["evidence_refs"], ["urn:pya:synthetic:evidence:notice"])
+
+    def test_rollback_targets_rejects_missing_released_at_or_id(self):
+        ledger = RightsLedger()
+        for bad_snap in (
+            {"id": "urn:pya:synthetic:snapshot:1", "decision_ids": [D1]},
+            {"decision_ids": [D1], "released_at": "2026-11-01T00:00:00Z"},
+            {"id": "urn:pya:synthetic:snapshot:1", "decision_ids": [D1], "released_at": "2026-02-30T00:00:00Z"},
+        ):
+            with self.assertRaises(RightsChangeError):
+                rollback_targets([bad_snap], ledger, "2026-11-20T00:00:00Z")
 
 
 if __name__ == "__main__":
