@@ -33,7 +33,7 @@
         "required": ["field", "scope", "handoff_ref", "full_text_copy"],
         "properties": {
           "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$(?![\\s\\S])"},
-          "scope": {"type": "string", "minLength": 1, "maxLength": 200},
+          "scope": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"},
           "handoff_ref": {"type": ["string", "null"], "maxLength": 512},
           "full_text_copy": {"const": false}
         }
@@ -53,7 +53,7 @@
                        {"properties": {"research": {"const": "allowed_by_accepted_decision"}}},
                        {"properties": {"display": {"const": "allowed_by_accepted_decision"}}},
                        {"properties": {"redistribution": {"const": "allowed_by_accepted_decision"}}}]},
-      "then": {"properties": {"rights_decision_ref": {"type": "string"}}}
+      "then": {"properties": {"rights_decision_ref": {"type": "string", "minLength": 1, "pattern": "\\S"}}}
     },
     "source_feasibility": {"enum": ["unknown", "not_feasible", "feasible_with_conditions"]},
     "exclusions": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 200}},
@@ -70,7 +70,7 @@
       },
       "allOf": [
         {"if": {"properties": {"owner_status": {"const": "accepted"}}},
-         "then": {"properties": {"accepted_assignee": {"type": "string", "minLength": 1}}},
+         "then": {"properties": {"accepted_assignee": {"type": "string", "minLength": 1, "pattern": "\\S"}}},
          "else": {"properties": {"accepted_assignee": {"type": "null"}}}}
       ]
     },
@@ -98,7 +98,7 @@
       },
       "allOf": [
         {"if": {"properties": {"value": {"type": "null"}}},
-         "then": {"properties": {"unknown_reason": {"type": "string", "minLength": 1}}},
+         "then": {"properties": {"unknown_reason": {"type": "string", "minLength": 1, "pattern": "\\S"}}},
          "else": {"properties": {"unknown_reason": {"type": "null"}}}}
       ]
     },
@@ -110,7 +110,7 @@
         "evidence_ref": {"type": ["string", "null"], "maxLength": 512}
       },
       "if": {"properties": {"status": {"const": "passed"}}},
-      "then": {"properties": {"evidence_ref": {"type": "string", "minLength": 1}}}
+      "then": {"properties": {"evidence_ref": {"type": "string", "minLength": 1, "pattern": "\\S"}}}
     }
   }
 }

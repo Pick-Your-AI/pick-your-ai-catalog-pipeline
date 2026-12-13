@@ -77,6 +77,8 @@ class DomainOnboardingTest(unittest.TestCase):
                 self.assertNotEqual(errors(doc), [], repr(end))
 
     def test_unknown_measures_need_a_reason_and_are_not_zero(self):
+        for blank in ("", "   ", "\t\n"):
+            self.assertNotEqual(errors(mutate(["expected_volume"], {"value": None, "unknown_reason": blank})), [], repr(blank))
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": None, "unknown_reason": None})), [])
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": 5, "unknown_reason": "x"})), [])
         self.assertNotEqual(errors(mutate(["expected_volume"], {"value": "0", "unknown_reason": None})), [])
@@ -85,19 +87,39 @@ class DomainOnboardingTest(unittest.TestCase):
     def test_an_allowed_use_needs_a_decision_reference(self):
         doc = mutate(["rights_assessment", "display"], "allowed_by_accepted_decision")
         self.assertNotEqual(errors(doc), [])
+        for blank in ("", "   ", "\t\n"):
+            bad = deepcopy(doc)
+            bad["rights_assessment"]["rights_decision_ref"] = blank
+            self.assertNotEqual(errors(bad), [], repr(blank))
         doc["rights_assessment"]["rights_decision_ref"] = "urn:pya:synthetic:rights:1"
         self.assertEqual(errors(doc), [])
 
     def test_passed_gate_needs_evidence_and_packet_never_admits(self):
         doc = mutate(["entry_gates", "eligible_sample", "status"], "passed")
         self.assertNotEqual(errors(doc), [])
+        for blank in ("", "   ", "\t\n"):
+            bad = deepcopy(doc)
+            bad["entry_gates"]["eligible_sample"]["evidence_ref"] = blank
+            self.assertNotEqual(errors(bad), [], repr(blank))
+        doc["entry_gates"]["eligible_sample"]["evidence_ref"] = "urn:pya:synthetic:gate:1"
+        self.assertEqual(errors(doc), [])
         self.assertNotEqual(errors(mutate(["admission_state"], "admitted")), [])
         self.assertNotEqual(errors(mutate(["coverage_claim"], "complete")), [])
 
     def test_accepted_owner_needs_a_named_assignee(self):
         doc = mutate(["maintenance_plan", "owner_status"], "accepted")
         self.assertNotEqual(errors(doc), [])
+        for blank in ("", "   ", "\t\n"):
+            bad = deepcopy(doc)
+            bad["maintenance_plan"]["accepted_assignee"] = blank
+            self.assertNotEqual(errors(bad), [], repr(blank))
+        doc["maintenance_plan"]["accepted_assignee"] = "someone"
+        self.assertEqual(errors(doc), [])
         self.assertNotEqual(errors(mutate(["maintenance_plan", "accepted_assignee"], "someone")), [])
+
+    def test_mapping_scope_requires_non_whitespace(self):
+        for blank in ("", "   ", "\t\n"):
+            self.assertNotEqual(errors(mutate(["schema_mapping", 0, "scope"], blank)), [], repr(blank))
 
     def test_full_text_copy_and_empty_mapping_are_refused(self):
         self.assertNotEqual(errors(mutate(["schema_mapping", 0, "full_text_copy"], True)), [])
