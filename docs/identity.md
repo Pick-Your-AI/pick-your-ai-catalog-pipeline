@@ -76,8 +76,10 @@ identity only. It does not grant any reuse right.
 - A label must not start with `urn:` or equal a stable ID.
 - A label can match more than one entity. `candidates_for_label` returns all
   matching stable IDs. It never picks one.
-- `relabel` returns a renamed copy with the same ID and key, and keeps the
-  earlier display name as an alias.
+- `relabel` returns a renamed copy with the same ID and key. Replaced display
+  names are retained in `aliases` across renames (without duplication) so
+  earlier names remain searchable, and a prior alias is removed from `aliases`
+  if it becomes `display_name` again.
 - `lifecycle.state` is `active` or `retired`. A retired entity keeps its ID,
   key and references. Supersession, redirects and tombstones belong to
   CP-05.04.

@@ -163,8 +163,10 @@ def validate_identity(record) -> list[str]:
     if type(stable_id) is not str or not _SYNTHETIC_ID.fullmatch(stable_id):
         errors.append("id_format")
     errors.extend(_key_errors(record["entity_kind"], record["identity_key"]))
-    if type(stable_id) is str and type(record["identity_key"]) is dict \
-            and stable_id in record["identity_key"].values():
+    spec = IDENTITY_KINDS.get(record["entity_kind"]) if type(record["entity_kind"]) is str else None
+    if (spec is not None and type(stable_id) is str and type(record["identity_key"]) is dict
+            and any(kind_of_value in IDENTITY_KINDS and record["identity_key"].get(name) == stable_id
+                    for name, kind_of_value in spec.items())):
         errors.append("self_reference")
     errors.extend(_label_errors(record["labels"], stable_id))
     lifecycle = record["lifecycle"]
@@ -233,8 +235,10 @@ def candidates_for_label(records, label: str) -> list[str]:
 def relabel(record: dict, display_name: str, *, slugs=None) -> dict:
     """Return a renamed copy. The stable ID and identity key do not change.
 
-    The earlier display name is kept as an alias so old text still finds the
-    entity. The input record is not modified.
+    Replaced display names are retained in ``aliases`` across renames without
+    duplication so old text still finds the entity. If the new ``display_name``
+    was previously in ``aliases``, it is removed from ``aliases``. The input
+    record is not modified.
     """
     renamed = copy.deepcopy(record)
     labels = renamed["labels"]

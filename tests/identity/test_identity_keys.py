@@ -109,6 +109,20 @@ class NoCollapseTests(unittest.TestCase):
         record["identity_key"]["family_id"] = record["id"]
         self.assertIn("self_reference", validate_identity(record))
 
+    def test_non_reference_component_matching_id_is_not_self_reference(self):
+        org_id = U + "organization:self-named"
+        org = {
+            "schema_version": "entity-identity-draft-0.1.0",
+            "synthetic": True,
+            "id": org_id,
+            "entity_kind": "organization",
+            "identity_key": {"org_ref": org_id},
+            "labels": {"display_name": "Self Named Org", "slugs": [], "aliases": []},
+            "lifecycle": {"state": "active"},
+        }
+        self.assertEqual(validate_identity(org), [])
+        self.assertEqual(check_registry([org]), [])
+
     def test_release_must_point_to_a_family_not_a_release(self):
         record = release("9.0.0")
         record["identity_key"]["family_id"] = U + "model_release:alpha-orbit-2"
@@ -181,6 +195,11 @@ class LabelAndHistoryTests(unittest.TestCase):
         self.assertIn("Orbit 2", after["labels"]["aliases"])
         renamed = [after if r["id"] == after["id"] else r for r in records]
         self.assertEqual(check_registry(renamed), [])
+
+        round_trip = relabel(after, "Orbit 2")
+        self.assertEqual(round_trip["labels"]["display_name"], "Orbit 2")
+        self.assertNotIn("Orbit 2", round_trip["labels"]["aliases"])
+        self.assertIn("Orbit Two", round_trip["labels"]["aliases"])
 
     def test_alias_change_does_not_rewrite_historical_reference(self):
         data = load()
