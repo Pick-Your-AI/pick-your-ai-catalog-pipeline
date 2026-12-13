@@ -4,6 +4,7 @@ Every provider, route, rate and decision here is fictional and synthetic. No
 value is a vendor price. Nothing is fetched.
 """
 import copy
+from enum import Enum
 import unittest
 
 from src.pricing.normalization import (
@@ -166,6 +167,25 @@ class LoadTests(unittest.TestCase):
                 load_price_facts([fact("a", **{key: value}), discount])
         with self.assertRaises(PriceFactError):
             load_price_facts([fact("a", base_price_fact_ref="urn:pya:synthetic:price:x")])
+
+    def test_unicode_digits_strenum_huge_int_and_whole_float_rejected(self):
+        class RegionEnum(str, Enum):
+            A = "region-a"
+
+        unicode_utc = "٢٠٢٦-١١-١٥T١٠:٠٠:٠٠Z"
+        for bad in (
+            fact("a", valid_from=unicode_utc),
+            fact("a", accessed_at=unicode_utc),
+            fact("a", region=RegionEnum.A),
+            fact("a", conditions={"prompt_length_tokens": {"min_tokens": 10 ** 5000, "max_tokens": None}}),
+            fact("a", conditions={"prompt_length_tokens": {"min_tokens": 0, "max_tokens": 1e300}}),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(PriceFactError) as caught:
+                load_price_facts([bad])
+            self.assertIsNone(caught.exception.__context__)
+        with self.assertRaises(PriceFactError) as caught:
+            select_rate(load_price_facts([fact("a")]), request(at=unicode_utc))
+        self.assertIsNone(caught.exception.__context__)
 
     def test_error_text_does_not_echo_input(self):
         marker = "urn:pya:synthetic:price:SECRET"

@@ -24,7 +24,7 @@ from jsonschema import Draft202012Validator
 
 QUOTE_VERSION = "price-quote-draft-0.1.0"
 _SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "price-fact.schema.json"
-_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$(?![\s\S])")
+_UTC = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$(?![\s\S])")
 _DECIMAL = re.compile(r"^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,18})?$(?![\s\S])")
 _METER = re.compile(r"^[a-z][a-z0-9_]{0,63}$(?![\s\S])")
 _URN = re.compile(r"^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]+$(?![\s\S])")
@@ -77,8 +77,48 @@ def _validator() -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
+def _check_json_shape(value: Any) -> bool:
+    """Enforce exact JSON scalar/container types and bounded int/text sizes before jsonschema."""
+    stack = [(value, 0)]
+    nodes = text_bytes = 0
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if nodes > 10_000 or depth > 32:
+            return False
+        kind = type(item)
+        if kind is dict:
+            if nodes + len(stack) + len(item) * 2 > 10_000:
+                return False
+            for key, child in item.items():
+                if type(key) is not str:
+                    return False
+                stack.append((key, depth + 1))
+                stack.append((child, depth + 1))
+        elif kind is list:
+            if nodes + len(stack) + len(item) > 10_000:
+                return False
+            for child in item:
+                stack.append((child, depth + 1))
+        elif kind is str:
+            if len(item) > 1_048_576:
+                return False
+            try:
+                text_bytes += len(item.encode("utf-8", errors="strict"))
+            except UnicodeEncodeError:
+                return False
+            if text_bytes > 1_048_576:
+                return False
+        elif kind is int:
+            if item.bit_length() > 4096:
+                return False
+        elif kind is not bool and item is not None:
+            return False
+    return True
+
+
 def _validate_single_fact(fact: Any, validator: Draft202012Validator) -> None:
-    if type(fact) is not dict or not validator.is_valid(fact):
+    if type(fact) is not dict or not _check_json_shape(fact) or not validator.is_valid(fact):
         raise PriceFactError("invalid synthetic price fact")
     valid_from = _instant(fact["valid_from"])
     _instant(fact["accessed_at"])
