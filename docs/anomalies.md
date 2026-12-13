@@ -15,15 +15,16 @@ Refs [CP-07.03, issue #35](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 
 ## Anomalies
 
-`detect(previous, current, thresholds)` returns review flags. Thresholds are caller input keyed `<source_id>|<field>`, with `max_ratio` (price change in either direction) or `min` and `max` (plausible measurement range). **There are no default thresholds.**
+`detect(previous, current, thresholds)` returns review flags. Thresholds are caller input keyed `<source_id>|<field>`, with `max_ratio` (`>= 1`, exact price ratio in either direction) or `min` and `max` (`min <= max`, plausible measurement range). **There are no default thresholds.** Numeric comparisons compare exact `Decimal` values while preserving original strings in conflict candidates.
 
 | Change | Rule |
 | --- | --- |
+| Multiple claims for the same source, subject, field and scope in one snapshot | Always flagged `ambiguous_claim` (order-independent) |
 | Claim gone from the later list | Always flagged `disappeared` |
 | License, identity or capability value changed | Always flagged |
-| Price unit or currency changed, or price became or left unknown | Always flagged (not compared by ratio) |
-| Price ratio above `max_ratio` | Flagged `price_jump` |
-| Measurement outside `min` to `max` | Flagged `implausible_measurement` |
+| Price unit or currency changed (including when both values are `unknown`), or price became or left `unknown` | Always flagged (not compared by ratio) |
+| Price ratio above `max_ratio`, or price change involving a zero or negative price | Flagged `price_jump` |
+| Current measurement outside `min` to `max` (current-value plausibility only; in-range shifts from `previous` are not flagged) | Flagged `implausible_measurement` |
 | Price or measurement rule with no threshold for that source and field | Flagged with `threshold_status: missing` so an unset threshold is never a silent pass |
 
 Flags never carry a replacement or corrected value. The action is always `route_to_review`.

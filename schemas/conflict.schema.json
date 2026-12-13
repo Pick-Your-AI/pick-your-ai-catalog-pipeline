@@ -18,7 +18,11 @@
     "resolution": {"type": "null"},
     "selection_method": {"const": "none"},
     "route": {"enum": ["price_semantics_authority", "claim_conflict_authority", "source_rights_authority"]},
-    "distinct_answers": {"type": "integer", "minimum": 2},
+    "distinct_answers": {
+      "type": "integer",
+      "minimum": 2,
+      "$comment": "Runtime semantic invariant: distinct_answers must equal the count of distinct candidate answers under the grouping comparison (exact Decimal value for numeric price/measurement fields, plus unit and currency), so identical candidate answers cannot validate as a conflict."
+    },
     "candidates": {
       "type": "array",
       "minItems": 2,

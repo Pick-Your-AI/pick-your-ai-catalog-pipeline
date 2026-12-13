@@ -1,4 +1,5 @@
 """Synthetic conflict and anomaly tests. Nothing here decides a correct value."""
+from decimal import Context, localcontext
 import copy
 import json
 from pathlib import Path
@@ -62,6 +63,14 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual({c["field"]: c["route"] for c in out["conflicts"]},
                          {"price": "price_semantics_authority", "license": "source_rights_authority"})
 
+    def test_numeric_normalization_ignores_trailing_zeros_and_keeps_original_strings(self):
+        self.assertEqual(group_conflicts([claim(1, value="1.0"), claim(2, value="1.00")])["conflicts"], [])
+        out = group_conflicts([claim(1, value="1.0"), claim(2, value="1.00"), claim(3, value="2.00")])
+        self.assertEqual(len(out["conflicts"]), 1)
+        conflict = out["conflicts"][0]
+        self.assertEqual(conflict["distinct_answers"], 2)
+        self.assertEqual([c["value"] for c in conflict["candidates"]], ["1.0", "1.00", "2.00"])
+
     def test_hostile_input_rejected_without_echo(self):
         bad = [claim(1, value="1e3"), claim(1, value="1,5"), claim(1, source="urn:pya:real:source:x"),
                {**claim(1), "extra": "x"}, claim(1, field="color"), claim(1, scope={"k": "v\n"})]
@@ -85,6 +94,54 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(self.kinds([claim(1, value="1.00")], [claim(2, value="3.00")]), [("price_jump", "configured")])
         self.assertEqual(self.kinds([claim(1, value="3.00")], [claim(2, value="1.00")]), [("price_jump", "configured")])
 
+    def test_exact_decimal_normalization_and_precision_independent_ratios(self):
+        self.assertEqual(self.kinds([claim(1, value="1.0")], [claim(2, value="1.00")]), [])
+        self.assertEqual(self.kinds([claim(1, value="0")], [claim(2, value="0.00")]), [])
+        self.assertEqual(
+            self.kinds(
+                [claim(1, field="measurement", unit="tok", currency=None, value="5.0")],
+                [claim(2, field="measurement", unit="tok", currency=None, value="5.000")],
+            ),
+            [],
+        )
+        above = "2.000000000000000000000000000001"
+        for prec in (5, 28, 80):
+            with self.subTest(prec=prec), localcontext(Context(prec=prec)):
+                self.assertEqual(
+                    self.kinds([claim(1, value="1")], [claim(2, value=above)]),
+                    [("price_jump", "configured")],
+                )
+                self.assertEqual(
+                    self.kinds([claim(1, value=above)], [claim(2, value="1")]),
+                    [("price_jump", "configured")],
+                )
+                self.assertEqual(
+                    self.kinds([claim(1, value="1.0000000000000001")], [claim(2, value="2.0000000000000001")]),
+                    [],
+                )
+
+    def test_non_positive_prices_flag_price_jump(self):
+        for prev_val, cur_val in (("1", "-3"), ("-3", "1"), ("0", "1"), ("1", "0"), ("-1", "-3")):
+            with self.subTest(prev=prev_val, cur=cur_val):
+                self.assertEqual(
+                    self.kinds([claim(1, value=prev_val)], [claim(2, value=cur_val)]),
+                    [("price_jump", "configured")],
+                )
+
+    def test_duplicate_same_source_key_is_order_independent(self):
+        a = claim(2, value="1.00")
+        b = claim(3, value="3.00")
+        first = detect([claim(1, value="1.00")], [a, b], TH)
+        second = detect([claim(1, value="1.00")], [b, a], TH)
+        self.assertEqual(first, second)
+        self.assertEqual([(f["kind"], f["claim_id"], f["threshold_status"]) for f in first],
+                         [("ambiguous_claim", a["claim_id"], "not_needed")])
+        self.assertEqual(detect([], [a, b], TH), detect([], [b, a], TH))
+        self.assertEqual(
+            [(f["kind"], f["threshold_status"]) for f in detect([a, b], [], TH)],
+            [("ambiguous_claim", "not_needed"), ("disappeared", "not_needed")],
+        )
+
     def test_missing_threshold_is_unknown_and_still_routes(self):
         other = "urn:pya:synthetic:source:unconfigured"
         got = self.kinds([claim(1, source=other)], [claim(2, value="1.01", source=other)])
@@ -98,6 +155,14 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(self.kinds([claim(1)], []), [("disappeared", "not_needed")])
         self.assertEqual(self.kinds([claim(1)], [claim(2, currency="EUR")]), [("meter_or_currency_changed", "not_needed")])
         self.assertEqual(self.kinds([claim(1)], [claim(2, value="unknown")]), [("price_became_or_left_unknown", "not_needed")])
+        self.assertEqual(
+            self.kinds([claim(1, value="unknown", currency="USD")], [claim(2, value="unknown", currency="EUR")]),
+            [("meter_or_currency_changed", "not_needed")],
+        )
+        self.assertEqual(
+            self.kinds([claim(1, value="unknown", unit="usd-per-hour")], [claim(2, value="unknown", unit="usd-per-1m")]),
+            [("meter_or_currency_changed", "not_needed")],
+        )
 
     def test_implausible_measurement(self):
         m = lambda n, v: claim(n, field="measurement", unit="tok", currency=None, value=v)
@@ -106,9 +171,16 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(self.kinds([], [m(1, "unknown")]), [])
 
     def test_bad_threshold_config(self):
-        for bad in ({"x|price": {"max_ratio": 2}}, {"x|price": {"bogus": "1"}}, {"x|price": []}):
-            with self.assertRaises(AnomalyError):
-                detect([claim(1)], [claim(2, value="2.00")], {f"{SRC}|price": list(bad.values())[0]})
+        for bad in ({"x|price": {"max_ratio": 2}}, {"x|price": {"bogus": "1"}}, {"x|price": []},
+                    {"x|price": {"max_ratio": "-1"}}, {"x|price": {"max_ratio": "0"}},
+                    {"x|price": {"max_ratio": "0.5"}},
+                    {"x|measurement": {"min": "10", "max": "5"}}):
+            key, val = next(iter(bad.items()))
+            field = key.split("|", 1)[1]
+            with self.subTest(bad=bad), self.assertRaises(AnomalyError):
+                detect([claim(1)], [claim(2, value="2.00")], {f"{SRC}|{field}": val})
+        with self.assertRaises(AnomalyError):
+            detect([], [], {f"{SRC}|price": {"max_ratio": "-1"}})
 
     def test_flags_never_carry_a_replacement_value(self):
         for f in detect([claim(1)], [claim(2, value="9.00")], TH):
@@ -121,12 +193,15 @@ class EvaluationTests(unittest.TestCase):
         histories = [
             {"name": "big-jump", "previous": [claim(1)], "current": [claim(2, value="5.00")], "material": True},
             {"name": "small-change", "previous": [claim(1)], "current": [claim(2, value="1.10")], "material": False},
-            {"name": "license-change-quiet?", "previous": [], "current": [], "material": True},
+            {"name": "in-range-measurement-shift",
+             "previous": [claim(1, field="measurement", unit="tok", currency=None, value="5")],
+             "current": [claim(2, field="measurement", unit="tok", currency=None, value="900")],
+             "material": True},
             {"name": "noisy-removal", "previous": [claim(1)], "current": [], "material": False},
         ]
         result = evaluate(histories, TH)
         self.assertEqual((result["true_alerts"], result["missed"], result["noisy"], result["correctly_quiet"]), (1, 1, 1, 1))
-        self.assertEqual(result["missed_names"], ["license-change-quiet?"])
+        self.assertEqual(result["missed_names"], ["in-range-measurement-shift"])
         self.assertEqual(result["noisy_names"], ["noisy-removal"])
 
     def test_missing_thresholds_are_reported_not_hidden(self):
