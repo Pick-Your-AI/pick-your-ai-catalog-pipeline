@@ -7,6 +7,7 @@ position can be replayed. A synthetic decision is never an independent review.
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import re
@@ -69,6 +70,8 @@ def propose(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 collisions.append("provider_route_differs")
             if a.get("version") != b.get("version"):
                 collisions.append("release_version_differs")
+            if (a.get("sha256") or None) != (b.get("sha256") or None):
+                collisions.append("artifact_hash_differs")
             if "fork_vs_original" in collisions:
                 continue  # never proposed
             exact = not fuzzy and not collisions
@@ -101,44 +104,63 @@ class Resolution:
     def _redirects(self, upto: int | None, chain: list[dict[str, Any]] | None = None) -> dict[str, str]:
         chain = self._chain if chain is None else chain
         red: dict[str, str] = {}
+        owner: dict[str, str] = {}
+        split_owner: dict[str, str] = {}
         done: dict[str, dict[str, Any]] = {}
         for d in chain[: len(chain) if upto is None else upto]:
             done[d["decision_id"]] = d
-            self._apply(red, d, done)
+            self._apply(red, d, done, owner, split_owner)
         return red
 
     @staticmethod
-    def _apply(red: dict[str, str], d: dict[str, Any], done: Mapping[str, Mapping[str, Any]]) -> None:
+    def _apply(
+        red: dict[str, str],
+        d: dict[str, Any],
+        done: Mapping[str, Mapping[str, Any]],
+        owner: dict[str, str] | None = None,
+        split_owner: dict[str, str] | None = None,
+    ) -> None:
+        if owner is None:
+            owner = {}
+        if split_owner is None:
+            split_owner = {}
+
         def root(x: str) -> str:
             while x in red:
                 x = red[x]
             return x
-        def unlink(alias: str, surv: str) -> None:
-            # Never strand another alias on an ID that stops being merged.
+
+        def unlink(alias: str, surv: str, target_id: str | None = None) -> str:
+            # Never strand another alias on an ID that stops being merged, and never
+            # let an undo of an older merge remove a redirect created by a newer merge.
             if red.get(alias) != surv:
                 raise ResolutionError("split target is not merged into that survivor")
+            if target_id is not None and owner.get(alias) != target_id:
+                raise ResolutionError("split target is not merged by that decision")
             if alias in red.values():
                 raise ResolutionError("another alias still resolves through that alias")
             del red[alias]
+            return owner.pop(alias, "")
 
-        def link(alias: str, surv: str) -> None:
+        def link(alias: str, surv: str, decision_id: str) -> None:
             if alias in red or root(surv) == alias:
                 raise ResolutionError("merge would orphan or loop")
             red[alias] = surv
+            owner[alias] = decision_id
 
         act = d["action"]
         if act == "undo":
             t = done[d["undoes"]]
-            # undo of a merge removes its redirect; undo of a split restores it
+            # undo of a merge removes its redirect; undo of a split restores it with its original owner
             if t["action"] == "merge":
-                unlink(t["alias_id"], t["survivor_id"])
+                unlink(t["alias_id"], t["survivor_id"], target_id=t["decision_id"])
             else:
-                link(t["alias_id"], t["survivor_id"])
+                link(t["alias_id"], t["survivor_id"], split_owner.get(t["decision_id"], ""))
             return
         if act == "merge":
-            link(d["alias_id"], d["survivor_id"])
+            link(d["alias_id"], d["survivor_id"], d["decision_id"])
         else:  # split
-            unlink(d["alias_id"], d["survivor_id"])
+            split_owner[d["decision_id"]] = unlink(d["alias_id"], d["survivor_id"])
 
     def record(self, decision: Any) -> dict[str, Any]:
         """Validate fully, then append. A failed decision changes nothing."""
@@ -157,16 +179,20 @@ class Resolution:
             if d["alias_id"] == d["survivor_id"] or not {d["alias_id"], d["survivor_id"]} <= self._ids:
                 raise ResolutionError("unknown or identical entity")
         # dry run on a copy of the chain
-        self._redirects(None, self._chain + [d])
-        self._chain.append(dict(d))
-        return d
+        stored = copy.deepcopy(d)
+        self._redirects(None, self._chain + [stored])
+        self._chain.append(stored)
+        return copy.deepcopy(stored)
 
-    def resolve(self, entity_id: str, upto: int | None = None) -> str:
-        """Survivor of an ID. `upto` replays an earlier chain position (a pin)."""
-        if entity_id not in self._ids:
+    def _validate_query(self, entity_id: Any, upto: int | None) -> None:
+        if not isinstance(entity_id, str) or entity_id not in self._ids:
             raise ResolutionError("unknown entity")
         if upto is not None and not (type(upto) is int and 0 <= upto <= len(self._chain)):
             raise ResolutionError("replay position out of range")
+
+    def resolve(self, entity_id: str, upto: int | None = None) -> str:
+        """Survivor of an ID. `upto` replays an earlier chain position (a pin)."""
+        self._validate_query(entity_id, upto)
         red = self._redirects(upto)
         while entity_id in red:
             entity_id = red[entity_id]
@@ -174,4 +200,17 @@ class Resolution:
 
     def claims_for(self, entity_id: str, claims: Mapping[str, str], upto: int | None = None) -> list[str]:
         """Claim IDs whose owner resolves to the entity. Claims are never edited."""
-        return sorted(c for c, owner in claims.items() if self.resolve(owner, upto) == entity_id)
+        self._validate_query(entity_id, upto)
+        if not isinstance(claims, Mapping):
+            raise ResolutionError("malformed claims")
+        red = self._redirects(upto)
+        out: list[str] = []
+        for c, owner in claims.items():
+            if not isinstance(owner, str) or owner not in self._ids:
+                raise ResolutionError("unknown entity")
+            cur = owner
+            while cur in red:
+                cur = red[cur]
+            if cur == entity_id:
+                out.append(c)
+        return sorted(out)

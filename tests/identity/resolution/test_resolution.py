@@ -45,6 +45,25 @@ class ProposeTests(unittest.TestCase):
         self.assertEqual(got[0]["confidence"], "low")
         self.assertIn("provider_route_differs", got[0]["collisions"])
 
+    def test_conflicting_artifact_digests_withhold_exact_confidence(self):
+        got = propose([
+            {
+                "id": P + "model_artifact:x",
+                "kind": "model_artifact",
+                "sha256": "a" * 64,
+                "external_ids": [{"scheme": "hub", "value": "same"}],
+            },
+            {
+                "id": P + "model_artifact:y",
+                "kind": "model_artifact",
+                "sha256": "b" * 64,
+                "external_ids": [{"scheme": "hub", "value": "same"}],
+            },
+        ])
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["confidence"], "low")
+        self.assertIn("artifact_hash_differs", got[0]["collisions"])
+
     def test_malformed_and_duplicate_records_rejected(self):
         for recs in ([{"id": "bad", "kind": "k"}], [{"id": A}], ["x"],
                      [{"id": A, "kind": "k"}, {"id": A, "kind": "k"}]):
@@ -156,6 +175,32 @@ class ChainTests(unittest.TestCase):
             self.r.resolve(P + "x:unknown")
         with self.assertRaises(ResolutionError):
             Resolution([])
+
+    def test_stale_merge_undo_does_not_remove_newer_merge(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.r.record(dec(2, "split", alias=B, surv=A))
+        self.r.record(dec(3, "merge", alias=B, surv=A))
+        with self.assertRaises(ResolutionError):
+            self.r.record(dec(4, "undo", undoes=1))
+        self.assertEqual(len(self.r), 3)
+        self.assertEqual(self.r.resolve(B), A)
+        self.assertEqual(self.r.resolve(B, upto=1), A)
+        self.assertEqual(self.r.resolve(B, upto=2), B)
+        self.assertEqual(self.r.claims_for(A, self.claims), [P + "claim:1", P + "claim:2"])
+
+    def test_record_snapshots_evidence_refs(self):
+        d = dec(1, "merge", alias=B, surv=A)
+        ret = self.r.record(d)
+        d["evidence_refs"].append(P + "evidence:caller")
+        ret["evidence_refs"].append(P + "evidence:returned")
+        self.assertEqual(self.r._chain[-1]["evidence_refs"], [P + "evidence:one"])
+
+    def test_claims_for_validates_entity_and_pin_on_empty_claims(self):
+        with self.assertRaises(ResolutionError):
+            self.r.claims_for(P + "x:unknown", {})
+        with self.assertRaises(ResolutionError):
+            self.r.claims_for(A, {}, upto=1)
+        self.assertEqual(self.r.claims_for(C, {}), [])
 
 
 if __name__ == "__main__":

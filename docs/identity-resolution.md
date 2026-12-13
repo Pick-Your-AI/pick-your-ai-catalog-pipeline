@@ -13,7 +13,7 @@ catalog data. A synthetic decision is not an independent review.
 and value), then label text. Each proposal lists reasons, evidence and collision
 notes, and is `exact` or `low`. Every proposal needs a recorded decision.
 Different kinds never match (family, release and offering stay apart). A fork
-never matches its original. A route, region or version difference is noted as a collision.
+never matches its original. A route, region, version or artifact hash difference is noted as a collision.
 
 ## Decisions are append-only
 
@@ -24,7 +24,8 @@ so a saved build pin gives the same answer as before.
 A pin must be a real chain position (`0` to the chain length); any other value
 is rejected. A split, or an undo of a merge, is rejected while another alias
 still resolves through that alias; undo the outer link first. An undo of a split
-gets the same loop and already-merged checks as a merge. Claims are not rewritten;
+gets the same loop and already-merged checks as a merge, and an undo of a
+merge only removes the redirect created by that specific decision. Claims are not rewritten;
 `claims_for` finds claims by resolving their owner. A decision that fails
 validation changes nothing, so no claim is orphaned.
 
