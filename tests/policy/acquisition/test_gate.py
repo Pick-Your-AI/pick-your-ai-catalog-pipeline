@@ -88,12 +88,22 @@ class GateTest(unittest.TestCase):
     def test_request_shape_and_url_rules(self):
         bad = [req(url="http://example.invalid/synthetic/alpha/p"),
                req(url="https://user:pw@example.invalid/synthetic/alpha/p"),
+               req(url="https://example.invalid:8443/synthetic/alpha/page"),
+               req(url="https://example.invalid:443/synthetic/alpha/page"),
+               req(url="https://example.invalid:notaport/synthetic/alpha/page"),
+               req(url="https://example.invalid:/synthetic/alpha/page"),
+               req(url="https://example.invalid/synthetic/alpha/page\n"),
                req(url=BASE + "/p?token=abc"), req(url=BASE + "/p#x"), req(url=5),
+               req(source_id=["bad"]), req(material_id={"bad": 1}),
+               req(product_id=123), req(field_path=["a"]), req(data_category=None),
                req(as_of="yesterday"), req(production="no"), {"source_id": "x"}, "text"]
         for r in bad:
             h = Harness()
-            self.assertEqual(h.gate.request(r).status, "denied", r)
+            out = h.gate.request(r)
+            self.assertEqual(out.status, "denied", r)
+            self.assertEqual(out.reasons, ("request_shape_invalid",), r)
             self.assertEqual(h.gate.outbound_calls, 0)
+        self.assertEqual(scrub_url("https://example.invalid:8443/a/b"), "https://example.invalid:8443/a/b")
 
     def test_scope_category_and_credentials(self):
         cases = [(req(url="https://example.invalid/synthetic/alphabet/p"), "url_out_of_scope"),
@@ -213,6 +223,34 @@ class GateTest(unittest.TestCase):
         self.assertEqual(h.sink.data, {})
         self.assertNotIn("secret", str(h.gate.log))
         self.assertEqual(h.gate.log[-1]["code"], "denied:store_failed")
+
+    def test_non_boolean_allowed_fails_closed_and_sink_failure_keeps_prior_evidence(self):
+        h = Harness()
+        h.gate._decide = lambda _: Verdict("yes")
+        out = h.gate.request(req())
+        self.assertEqual((out.status, out.reasons, h.gate.outbound_calls),
+                         ("denied", ("retrieve_not_permitted",), 0))
+
+        rule_a = rule(max_requests=5)
+        rule_b = rule(material_id=U + "material:other", attribution="Other", max_requests=5)
+        h2 = Harness(rules=[rule_a, rule_b])
+        first = h2.gate.request(req())
+        self.assertEqual(first.status, "sent")
+        second = h2.gate.request(req(material_id=U + "material:other"))
+        self.assertEqual(second.status, "sent")
+        self.assertNotEqual(first.evidence["key"], second.evidence["key"])
+        self.assertEqual(len(h2.sink.data), 2)
+
+        def fail_put(key, body, meta):
+            h2.sink.data[key] = (body, meta)
+            raise OSError("disk full")
+
+        h2.sink.put = fail_put
+        failed = h2.gate.request(req())
+        self.assertEqual((failed.status, failed.reasons, failed.evidence),
+                         ("denied", ("store_failed",), None))
+        self.assertEqual(len(h2.sink.data), 2)
+        self.assertIn(first.evidence["key"], h2.sink.data)
 
 
 if __name__ == "__main__":

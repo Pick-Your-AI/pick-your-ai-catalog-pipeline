@@ -20,8 +20,9 @@ may have reached the source.
 
 Stored evidence is accepted only if ``decide`` also allows ``store`` and the
 rule gives a storage class, an access role and an expiry. Raw bytes go to an
-injected sink, never to Git or to a log. The log keeps fixed codes, ids and a
-scrubbed URL. It never keeps bodies, headers, credentials or query strings.
+injected sink, never to Git or to a log. The log keeps fixed codes, source id
+and material id only. It never keeps bodies, headers, credentials, query strings
+or URLs.
 
 The rule's ``cache_allowed`` and ``attribution`` values are recorded with the
 evidence and passed to the sink. The gate does not enforce them. A sink or a
@@ -74,9 +75,13 @@ class Outcome:
 
 
 def scrub_url(url):
-    """Return scheme, host and path only. Never keep userinfo, query or fragment."""
+    """Return scheme, host (plus explicit port if any) and path only. Never keep userinfo, query or fragment."""
     parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.hostname}{parts.path}"
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = f"{host}:{parts.port}" if parts.port is not None else host
+    return f"{parts.scheme}://{netloc}{parts.path}"
 
 
 def _has_dot_segment(path):
@@ -126,7 +131,7 @@ class Gate:
                         "sources": [{"source_id": rule.source_id, "material_id": rule.material_id}]}],
         }
         try:
-            return bool(self._decide(decision_request).allowed)
+            return self._decide(decision_request).allowed is True
         except Exception:
             return False
 
@@ -135,17 +140,24 @@ class Gate:
                 "production", "data_category", "credentialed", "store"}
         if type(request) is not dict or set(request) != keys:
             return self._deny({}, "request_shape_invalid")
+        str_fields = ("source_id", "material_id", "product_id", "field_path", "url", "as_of", "data_category")
         try:
-            url = urlsplit(request["url"])
+            strings_ok = all(type(request[k]) is str for k in str_fields)
+            url_raw = request["url"] if strings_ok else ""
+            no_space = strings_ok and not any(c.isspace() for c in url_raw)
+            url = urlsplit(url_raw)
             _time(request["as_of"])
-            valid = (url.scheme == "https" and url.hostname and url.username is None
-                     and url.password is None and not url.query and not url.fragment
+            valid = (strings_ok and no_space and url.scheme == "https" and bool(url.hostname)
+                     and url.port is None and url.netloc == url.hostname
+                     and url.username is None and url.password is None
+                     and not url.query and not url.fragment
                      and type(request["production"]) is bool
                      and type(request["credentialed"]) is bool and type(request["store"]) is bool)
         except (ValueError, TypeError, AttributeError):
             valid = False
         if not valid:
-            return self._deny({"source_id": request.get("source_id")}, "request_shape_invalid")
+            sid = request.get("source_id") if type(request.get("source_id")) is str else None
+            return self._deny({"source_id": sid}, "request_shape_invalid")
         rule = self._rules.get((request["source_id"], request["material_id"]))
         if rule is None:
             return self._deny(request, "no_rule")
@@ -186,8 +198,13 @@ class Gate:
         evidence = None
         if request["store"]:
             expires = datetime.fromtimestamp(now + rule.retention_seconds, timezone.utc)
+            content_sha256 = hashlib.sha256(body).hexdigest()
+            key_material = (
+                f"{rule.source_id}\x00{rule.material_id}\x00{content_sha256}\x00{self.outbound_calls}"
+            ).encode("utf-8")
             evidence = {
-                "key": hashlib.sha256(body).hexdigest(),
+                "key": hashlib.sha256(key_material).hexdigest(),
+                "content_sha256": content_sha256,
                 "source_id": rule.source_id, "material_id": rule.material_id,
                 "storage_class": rule.storage_class, "access_role": rule.access_role,
                 "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
