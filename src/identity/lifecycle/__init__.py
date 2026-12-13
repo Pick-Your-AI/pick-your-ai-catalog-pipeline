@@ -10,10 +10,11 @@ replacement is known, and it never exposes withdrawn content.
 from __future__ import annotations
 
 import copy
+from datetime import date
 import json
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "entity-event.schema.json"
 MAX_BATCH = 256
@@ -39,6 +40,15 @@ ALLOWED_TRANSITIONS = {
     "rights_withdrawn": set(),
 }
 
+ALLOWED_REASONS = {
+    "active": {"restored", "correction"},
+    "deprecated": {"superseded", "vendor_deprecation", "correction"},
+    "unavailable": {"temporarily_unavailable", "correction"},
+    "removed": {"superseded", "vendor_deprecation", "upstream_source_deleted", "correction"},
+    "rights_withdrawn": {"rights_withdrawn", "correction"},
+}
+STATES_ALLOWING_REPLACEMENT = frozenset({"deprecated", "removed", "rights_withdrawn"})
+AVAILABLE_REPLACEMENT_STATES = frozenset({"active", "deprecated"})
 # Distinct effects per state. Internal history is never deleted.
 EFFECTS = {
     "active": {"public_content": True, "public_history": True, "tombstone": False, "accepts_new_relations": True, "dependents": "none"},
@@ -59,7 +69,17 @@ def new_graph() -> dict:
 
 
 def _validator() -> Draft202012Validator:
-    return Draft202012Validator(json.loads(_SCHEMA_PATH.read_text(encoding="utf-8")))
+    return Draft202012Validator(
+        json.loads(_SCHEMA_PATH.read_text(encoding="utf-8")),
+        format_checker=FormatChecker(),
+    )
+
+
+def _valid_date(value: str) -> None:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        _fail("invalid calendar date")
 
 
 def _fail(reason: str):
@@ -110,20 +130,36 @@ def _apply(graph: dict, event: dict) -> None:
             _fail("duplicate relation")
         if src["kind"] not in rule[0] or dst["kind"] not in rule[1]:
             _fail("wrong-kind relation")
+        if event["relation_type"] == "supersedes" and src["kind"] != dst["kind"]:
+            _fail("wrong-kind relation")
         if not EFFECTS[src["state"]]["accepts_new_relations"] or not EFFECTS[dst["state"]]["accepts_new_relations"]:
             _fail("endpoint does not accept new relations")
         if event["from_revision"] != src["revision"] or event["to_revision"] != dst["revision"]:
             _fail("relation revision mismatch")
+        if any(r["active"] and r["relation_type"] == event["relation_type"]
+               and r["from_id"] == event["from_id"] and r["to_id"] == event["to_id"]
+               for r in rels.values()):
+            _fail("duplicate active relation")
         if rule[3] and _would_cycle(graph, event["relation_type"], event["from_id"], event["to_id"]):
             _fail("forbidden cycle")
         if rule[2] is not None and sum(1 for r in rels.values() if r["active"]
                                        and r["relation_type"] == event["relation_type"]
                                        and r["from_id"] == event["from_id"]) >= rule[2]:
             _fail("multiplicity exceeded")
-        rels[event["relation_id"]] = {k: event[k] for k in (
-            "relation_type", "from_id", "to_id", "from_revision", "to_revision", "evidence_ids", "effective_from")}
-        rels[event["relation_id"]].update(active=True, effective_to=None)
+        _valid_date(event["effective_from"])
+        rels[event["relation_id"]] = {
+            "relation_type": event["relation_type"],
+            "from_id": event["from_id"],
+            "to_id": event["to_id"],
+            "from_revision": event["from_revision"],
+            "to_revision": event["to_revision"],
+            "evidence_ids": list(event["evidence_ids"]),
+            "effective_from": event["effective_from"],
+            "active": True,
+            "effective_to": None,
+        }
     elif kind == "relation_ended":
+        _valid_date(event["effective_to"])
         rel = rels.get(event["relation_id"])
         if rel is None or not rel["active"]:
             _fail("unknown or already ended relation")
@@ -131,22 +167,27 @@ def _apply(graph: dict, event: dict) -> None:
             _fail("relation ends before it starts")
         rel["active"], rel["effective_to"] = False, event["effective_to"]
     else:
+        _valid_date(event["effective_date"])
         ent = ents.get(event["entity_id"])
         if ent is None:
             _fail("unknown entity")
         new = event["new_state"]
         if new not in ALLOWED_TRANSITIONS[ent["state"]]:
             _fail("transition not allowed")
+        if event["reason_code"] not in ALLOWED_REASONS[new]:
+            _fail("reason_code not allowed for state")
         rep = event.get("replacement_id")
         if event["replacement_known"] != (rep is not None):
             _fail("replacement flag and id disagree")
         if rep is not None:
+            if new not in STATES_ALLOWING_REPLACEMENT:
+                _fail("replacement not allowed for state")
             target = ents.get(rep)
             if target is None:
                 _fail("dangling replacement")
             if target["kind"] != ent["kind"] or rep == event["entity_id"]:
                 _fail("wrong-kind replacement")
-            if target["state"] in ("removed", "rights_withdrawn"):
+            if target["state"] not in AVAILABLE_REPLACEMENT_STATES:
                 _fail("replacement is not available")
             if _supersession_cycle(graph, event["entity_id"], rep):
                 _fail("forbidden cycle")
@@ -188,7 +229,7 @@ def tombstone(graph: dict, entity_id: str) -> dict:
     if not EFFECTS[ent["state"]]["tombstone"]:
         _fail("entity has no tombstone")
     rep = ent["replacement_id"]
-    named = rep if rep is not None and graph["entities"][rep]["state"] in ("active", "deprecated") else None
+    named = rep if rep is not None and graph["entities"][rep]["state"] in AVAILABLE_REPLACEMENT_STATES else None
     return {"entity_id": entity_id, "state": ent["state"], "reason_code": ent["reason_code"],
             "effective_date": ent["effective_date"], "replacement_known": ent["replacement_known"],
             "replacement_id": named, "synthetic": True}

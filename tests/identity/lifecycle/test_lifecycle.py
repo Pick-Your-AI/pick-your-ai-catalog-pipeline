@@ -194,6 +194,44 @@ class ImpactAndAtomicTests(unittest.TestCase):
         apply_events(g, [life("art", "deprecated", "vendor_deprecation")])
         self.assertEqual(g, before)
 
+    def test_impossible_calendar_dates_rejected(self):
+        g = base_graph()
+        for bad_date in ("2026-02-30", "2026-99-99", "2025-02-29"):
+            with self.subTest(bad_date=bad_date):
+                with self.assertRaises(LifecycleError):
+                    apply_events(g, [rel("r-bad-date", "benchmark_of", "bench", "rel-b", effective_from=bad_date)])
+                with self.assertRaises(LifecycleError):
+                    apply_events(g, [life("art", "deprecated", "vendor_deprecation", date=bad_date)])
+                with self.assertRaises(LifecycleError):
+                    apply_events(g, [{
+                        "schema_version": "0.1-draft", "synthetic": True, "event_id": sid("ev-end-bad"),
+                        "event_type": "relation_ended", "relation_id": sid("r-art"), "effective_to": bad_date,
+                    }])
+
+    def test_cross_kind_supersedes_and_duplicate_active_edges_rejected(self):
+        g = base_graph()
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [rel("r-cross-super", "supersedes", "off", "fam")])
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [rel("r-bench-dup", "benchmark_of", "bench", "art")])
+
+    def test_relation_evidence_ids_are_copied(self):
+        ev = rel("r-copy", "benchmark_of", "bench", "rel-a")
+        g = apply_events(base_graph(), [ev])
+        ev["evidence_ids"].append(sid("evidence-mutated"))
+        self.assertEqual(g["relations"][sid("r-copy")]["evidence_ids"], [sid("evidence-1")])
+
+    def test_unavailable_replacement_and_state_reason_constraints_rejected(self):
+        g = apply_events(base_graph(), [life("rel-b", "unavailable", "temporarily_unavailable")])
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [life("rel-a", "removed", "superseded", replacement="rel-b")])
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [life("rel-a", "removed", "restored")])
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [life("rel-b", "active", "restored", replacement="rel-a")])
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [life("rel-a", "rights_withdrawn", "restored")])
+
 
 if __name__ == "__main__":
     unittest.main()
