@@ -14,7 +14,16 @@ DOCS = (
     ROOT / "docs/runbooks/security-incident.md",
 )
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-SLA = re.compile(r"(?i)\b(?:within|in)\s+\d+\s*(?:hours?|days?|business days?)\b")
+ALLOWED_ATTRIBUTION_EMAIL = re.compile(
+    r"^(?:noreply@github\.com|[A-Za-z0-9._%+-]+@users\.noreply\.github\.com)$",
+    re.IGNORECASE,
+)
+SLA = re.compile(r"(?i)\b(?:within|in)\s+\d+\s*(?:minutes?|hours?|days?|business days?|weeks?)\b")
+CLOSES_66 = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[:\s]*(?:\[[^\]]*#66\]|#66\b)")
+
+
+def _disallowed_emails(text):
+    return [m.group(0) for m in EMAIL.finditer(text) if not ALLOWED_ATTRIBUTION_EMAIL.fullmatch(m.group(0))]
 
 
 class PrivacyDocumentTests(unittest.TestCase):
@@ -24,7 +33,9 @@ class PrivacyDocumentTests(unittest.TestCase):
 
     def test_no_invented_contact_address(self):
         for path in DOCS:
-            self.assertIsNone(EMAIL.search(path.read_text()), f"email address in {path.name}")
+            text = path.read_text()
+            self.assertEqual(_disallowed_emails(text), [], f"email address in {path.name}")
+            self.assertNotIn("mailto:", text.lower(), f"mailto link in {path.name}")
 
     def test_no_invented_response_time_promise(self):
         for path in DOCS:
@@ -55,7 +66,18 @@ class PrivacyDocumentTests(unittest.TestCase):
 
     def test_draft_does_not_close_the_issue(self):
         for path in DOCS[1:]:
-            self.assertRegex(path.read_text(), r"Refs \[CP-13\.04")
+            text = path.read_text()
+            self.assertRegex(text, r"Refs \[CP-13\.04")
+            self.assertIsNone(CLOSES_66.search(text), f"closing directive in {path.name}")
+
+    def test_guard_patterns_cover_noreply_minutes_weeks_and_closing_directives(self):
+        self.assertEqual(_disallowed_emails("Attribution: noreply@github.com and 123+dev@users.noreply.github.com"), [])
+        self.assertEqual(_disallowed_emails("Contact security@example.invalid"), ["security@example.invalid"])
+        self.assertIsNotNone(SLA.search("Acknowledge within 15 minutes."))
+        self.assertIsNotNone(SLA.search("Resolve in 2 weeks."))
+        self.assertIsNotNone(CLOSES_66.search("Refs [CP-13.04, issue #66]. Closes #66."))
+        self.assertIsNotNone(CLOSES_66.search("Fixes #66"))
+        self.assertIsNotNone(CLOSES_66.search("Resolves #66"))
 
 
 if __name__ == "__main__":

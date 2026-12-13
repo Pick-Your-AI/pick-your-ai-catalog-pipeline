@@ -20,7 +20,7 @@ exists today.
 
 | Surface | Possible personal or restricted data | Status |
 | --- | --- | --- |
-| Author, person and organization entities (papers, methods) | Names, affiliations, profile links | Planned. Only the bootstrap `paper` and `organization` kinds exist, with fictional values. |
+| Author, person and organization entities (papers, methods) | Names, affiliations, profile links | Planned. The draft schema defines `paper`, `method` and `organization` kinds; the committed example for this surface is the fictional `synthetic-paper.json`. |
 | Submitter or reporter identity (corrections, source-use concerns) | GitHub login, free text | Public GitHub issues only. No separate submission service exists. |
 | Reviewer and publisher identity in decision and audit records | Actor identifiers, timestamps | Synthetic receipts only. Real actor identity needs an accepted audit design (see [audit chain](../audit-chain.md)). |
 | Logs and telemetry | Network addresses, tokens, request bodies, source payloads | Not implemented. See the rules below. |

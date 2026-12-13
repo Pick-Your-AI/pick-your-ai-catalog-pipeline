@@ -38,8 +38,10 @@ tabletop section is the only part that can run today, and only offline.
    mirror no longer serves the content. A mirror or pointer decision (D-012) is
    still open, so the mirror path is [gap].
 5. **Preserve evidence.** Keep sanitized receipts: record and release IDs,
-   revisions, hashes, times, deciding role. Keep no copy of the sensitive
-   content outside the access-controlled place the owners approve.
+   revisions, authorized digests of sanitized artifacts, times, deciding role.
+   Whether hashes derived from removed personal data may be retained stays open
+   in [privacy.md](../security/privacy.md) (Open decisions). Keep no copy of the
+   sensitive content outside the access-controlled place the owners approve.
 6. **Notify.** Affected consumers and rights owners are told through their
    existing handoff channels, using exact release IDs and revisions. No public
    statement is made without owner approval.
