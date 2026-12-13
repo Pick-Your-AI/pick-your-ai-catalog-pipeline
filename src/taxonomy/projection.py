@@ -39,6 +39,14 @@ def _valid(instance, name):
     return Draft202012Validator(schema).is_valid(instance)
 
 
+def _nonblank(value):
+    return type(value) is str and bool(value.strip())
+
+
+def _has_evidence(refs):
+    return bool(refs) and all(_nonblank(ref) for ref in refs)
+
+
 def relationship_errors(edge):
     """Fixed-text errors for one relationship; an empty list means usable."""
     if not _valid(edge, "relationship.schema.json"):
@@ -49,11 +57,11 @@ def relationship_errors(edge):
     if edge["relation"] in NEEDS_EVIDENCE_RELATIONS:
         if edge["direction"] == "unknown":
             errors.append("direction_required")
-        if not edge["evidence_refs"]:
+        if not _has_evidence(edge["evidence_refs"]):
             errors.append("evidence_required")
-    if edge["support"] == "observed" and not edge["evidence_refs"]:
+    if edge["support"] == "observed" and not _has_evidence(edge["evidence_refs"]):
         errors.append("observed_without_evidence")
-    if edge["support"] == "reviewed" and not edge["review_ref"]:
+    if edge["support"] == "reviewed" and not _nonblank(edge["review_ref"]):
         errors.append("reviewed_without_review_ref")
     if edge["support"] != "reviewed" and edge["review_ref"] is not None:
         errors.append("review_ref_without_reviewed_support")
@@ -87,10 +95,6 @@ def taxonomy_errors(doc):
     terms = {t["id"]: t for t in doc["terms"]}
     if len(terms) != len(doc["terms"]):
         errors.append("duplicate_term")
-    for t in doc["terms"]:
-        slug = t["id"].rsplit(":", 1)[-1]
-        if any(label.casefold().replace(" ", "-") == slug for label in t["labels"].values()):
-            errors.append("term_id_copies_label")
     pairs = set()
     for a in doc["assignments"]:
         term = terms.get(a["term_id"])
@@ -102,7 +106,7 @@ def taxonomy_errors(doc):
         if (a["entity_id"], a["term_id"]) in pairs:
             errors.append("duplicate_assignment")
         pairs.add((a["entity_id"], a["term_id"]))
-        if a["basis"] == "explicit_evidence" and not a["evidence_refs"]:
+        if a["basis"] == "explicit_evidence" and not _has_evidence(a["evidence_refs"]):
             errors.append("explicit_basis_without_evidence")
         if (term["dimension"] == "geography" or term["regulated_use"]) and a["basis"] != "explicit_evidence":
             errors.append("regional_or_regulated_claim_from_generic_tag")

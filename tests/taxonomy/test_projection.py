@@ -111,7 +111,6 @@ class TaxonomyTest(unittest.TestCase):
             "duplicate_entity": lambda t: t["entities"].append(dict(t["entities"][0])),
             "duplicate_of_unknown_entity": lambda t: t["entities"][2].update(duplicate_of=U + "e:none"),
             "duplicate_cycle": lambda t: (t["entities"][0].update(duplicate_of=U + "e:a-copy")),
-            "term_id_copies_label": lambda t: t["terms"][0].update(id=U + "term:summarize"),
         }
         for code, edit in cases.items():
             t = taxonomy()
@@ -161,6 +160,42 @@ class TaxonomyTest(unittest.TestCase):
         ):
             t = taxonomy()
             mut(t)
+            self.assertEqual(taxonomy_errors(t), ["taxonomy_schema_invalid"])
+            with self.assertRaises(TaxonomyError):
+                facet_counts(t)
+            with self.assertRaises(TaxonomyError):
+                project(t, "en")
+
+    def test_valid_translation_matching_term_slug_preserves_id_and_count(self):
+        t = taxonomy()
+        term_id = U + "term:daten-import"
+        t["terms"][0]["id"] = term_id
+        t["terms"][0]["labels"] = {"en": "Data Import", "de": "Daten Import"}
+        for a in t["assignments"]:
+            a["term_id"] = term_id
+        self.assertEqual(taxonomy_errors(t), [])
+        self.assertEqual(facet_counts(t)[term_id], 2)
+        rows = {r["id"]: r for r in project(t, "de")}
+        self.assertEqual(rows[term_id]["label"], "Daten Import")
+        self.assertEqual(rows[term_id]["label_status"], "available")
+
+    def test_blank_evidence_and_review_refs_are_rejected(self):
+        for blank in ("", " ", "   \t"):
+            self.assertEqual(
+                relationship_errors(edge(evidence_refs=[blank])),
+                ["relationship_schema_invalid"],
+            )
+            self.assertEqual(
+                relationship_errors(edge(support="reviewed", review_ref=blank)),
+                ["relationship_schema_invalid"],
+            )
+            t = taxonomy()
+            t["assignments"].append({
+                "entity_id": U + "e:b",
+                "term_id": U + "term:g1",
+                "basis": "explicit_evidence",
+                "evidence_refs": [blank],
+            })
             self.assertEqual(taxonomy_errors(t), ["taxonomy_schema_invalid"])
             with self.assertRaises(TaxonomyError):
                 facet_counts(t)

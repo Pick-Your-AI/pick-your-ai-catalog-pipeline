@@ -15,8 +15,8 @@
     "target_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])"},
     "direction": {"enum": ["source_to_target", "target_to_source", "both", "unknown"]},
     "support": {"enum": ["claimed", "observed", "reviewed", "unknown"]},
-    "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
-    "review_ref": {"type": ["string", "null"]},
+    "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^.*\\S.*$(?![\\s\\S])"}, "uniqueItems": true},
+    "review_ref": {"type": ["string", "null"], "minLength": 1, "pattern": "^.*\\S.*$(?![\\s\\S])"},
     "version_constraint": {
       "type": "object", "additionalProperties": false,
       "required": ["status", "source_versions", "target_versions"],

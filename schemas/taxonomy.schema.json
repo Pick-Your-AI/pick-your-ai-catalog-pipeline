@@ -47,7 +47,7 @@
           "entity_id": {"type": "string"},
           "term_id": {"type": "string"},
           "basis": {"enum": ["explicit_evidence", "generic_tag"]},
-          "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^.*\\S.*$(?![\\s\\S])"}, "uniqueItems": true}
         }
       }
     }
