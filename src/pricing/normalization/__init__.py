@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime
-from decimal import Context, Decimal, DecimalException, Inexact, InvalidOperation, ROUND_CEILING, localcontext
+from decimal import Context, Decimal, DecimalException, DivisionByZero, Inexact, InvalidOperation, ROUND_CEILING, localcontext
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -77,6 +77,27 @@ def _validator() -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
+def _validate_single_fact(fact: Any, validator: Draft202012Validator) -> None:
+    if type(fact) is not dict or not validator.is_valid(fact):
+        raise PriceFactError("invalid synthetic price fact")
+    valid_from = _instant(fact["valid_from"])
+    _instant(fact["accessed_at"])
+    if fact["valid_until"] is not None and _instant(fact["valid_until"]) <= valid_from:
+        raise PriceFactError("validity interval is empty")
+    conditions = fact["conditions"]
+    window = conditions.get("time_window")
+    if window is not None and window["from_utc_hour"] >= window["until_utc_hour"]:
+        raise PriceFactError("time window is empty")
+    tier = conditions.get("volume_tier")
+    if tier is not None and tier["max_quantity"] is not None and \
+            _dec(tier["max_quantity"]) <= _dec(tier["min_quantity"]):
+        raise PriceFactError("volume tier is empty")
+    length = conditions.get("prompt_length_tokens")
+    if length is not None and length["max_tokens"] is not None and \
+            length["max_tokens"] <= length["min_tokens"]:
+        raise PriceFactError("prompt length band is empty")
+
+
 def load_price_facts(facts: Iterable[Mapping[str, Any]]) -> list[dict]:
     """Validate a synthetic price-fact set. Fail closed on the first defect."""
     if type(facts) is not list or len(facts) > _MAX_FACTS:
@@ -84,27 +105,10 @@ def load_price_facts(facts: Iterable[Mapping[str, Any]]) -> list[dict]:
     validator = _validator()
     loaded: dict[str, dict] = {}
     for fact in facts:
-        if type(fact) is not dict or not validator.is_valid(fact):
-            raise PriceFactError("invalid synthetic price fact")
+        _validate_single_fact(fact, validator)
         fact_id = fact["price_fact_id"]
         if fact_id in loaded:
             raise PriceFactError("duplicate price fact identity")
-        valid_from = _instant(fact["valid_from"])
-        _instant(fact["accessed_at"])
-        if fact["valid_until"] is not None and _instant(fact["valid_until"]) <= valid_from:
-            raise PriceFactError("validity interval is empty")
-        conditions = fact["conditions"]
-        window = conditions.get("time_window")
-        if window is not None and window["from_utc_hour"] >= window["until_utc_hour"]:
-            raise PriceFactError("time window is empty")
-        tier = conditions.get("volume_tier")
-        if tier is not None and tier["max_quantity"] is not None and \
-                _dec(tier["max_quantity"]) <= _dec(tier["min_quantity"]):
-            raise PriceFactError("volume tier is empty")
-        length = conditions.get("prompt_length_tokens")
-        if length is not None and length["max_tokens"] is not None and \
-                length["max_tokens"] <= length["min_tokens"]:
-            raise PriceFactError("prompt length band is empty")
         loaded[fact_id] = copy.deepcopy(fact)  # later caller edits cannot reach it
     for fact in loaded.values():
         base_id = fact.get("base_price_fact_ref")
@@ -129,13 +133,15 @@ def load_price_facts(facts: Iterable[Mapping[str, Any]]) -> list[dict]:
 def canonical_unit_price(fact: Mapping[str, Any]) -> dict:
     """Price per one meter unit, with the published factor kept beside it.
 
+    Validates that ``fact`` conforms to the synthetic price-fact contract.
     The published price and unit text are never rewritten. A conversion that
     is not exact is unknown rather than rounded.
     """
+    _validate_single_fact(fact, _validator())
     try:
         with localcontext(_exact_context()):
             amount = _dec(fact["unit_price"]) / _dec(fact["unit_quantity"])
-    except (Inexact, InvalidOperation):
+    except (Inexact, InvalidOperation, DivisionByZero):
         return {"state": "unknown", "reason": "inexact_conversion"}
     return {"state": "known", "amount_per_meter_unit": _text(amount),
             "divided_by_unit_quantity": fact["unit_quantity"],
@@ -197,19 +203,13 @@ def _check_request(request: Mapping[str, Any]) -> datetime:
     if prompt is not None and (type(prompt) is not int or prompt < 0):
         raise PriceFactError("prompt tokens must be a non-negative integer")
     types = request.get("price_types", ["list"])
-    if type(types) is not list or not types or any(t not in _PRICE_TYPES for t in types):
+    if type(types) is not list or not types or \
+            any(type(t) is not str or t not in _PRICE_TYPES for t in types):
         raise PriceFactError("price types are invalid")
     return at
 
 
-def select_rate(facts: list[dict], request: Mapping[str, Any]) -> dict:
-    """Return the one rate that applies to an exact request, or unknown.
-
-    There is no region, currency, route or time fallback. A fact with an
-    unknown region never matches. List rates are the default; a discount is
-    used only when the request asks for it. If any candidate cannot be
-    decided, the answer is unknown, because it could also apply.
-    """
+def _select_rate_validated(facts: list[dict], request: Mapping[str, Any]) -> dict:
     at = _check_request(request)
     meter_id = request.get("meter_id")
     if type(meter_id) is not str or not _METER.fullmatch(meter_id):
@@ -255,6 +255,20 @@ def select_rate(facts: list[dict], request: Mapping[str, Any]) -> dict:
             "source_use_decision_ref": fact["source_use_decision_ref"]}
 
 
+def select_rate(facts: list[dict], request: Mapping[str, Any]) -> dict:
+    """Return the one rate that applies to an exact request, or unknown.
+
+    Validates ``facts`` at the boundary so only synthetic, schema-compliant
+    facts can be selected. There is no region, currency, route or time
+    fallback. A fact with an unknown region never matches. List rates are
+    the default; a discount is used only when the request asks for it. If any
+    candidate cannot be decided, the answer is unknown, because it could also
+    apply.
+    """
+    validated_facts = load_price_facts(facts)
+    return _select_rate_validated(validated_facts, request)
+
+
 def _billable(requested: Decimal, rules: Mapping[str, Any]) -> tuple[Decimal, list[str]]:
     """Requested usage becomes billable usage. Increments, then minimums."""
     notes: list[str] = []
@@ -285,17 +299,19 @@ def _billable(requested: Decimal, rules: Mapping[str, Any]) -> tuple[Decimal, li
 def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
     """Build a synthetic quote. Never a complete-cost claim with an unknown.
 
-    ``request`` names the route, region, currency, instant, every meter the
-    build requires (for example tokens, storage, egress and retries) and the
-    requested quantity per meter. A total is given only when every required
-    meter has a known rate, billing interval and quantity, an exact amount,
-    and evidenced billing rules. Otherwise the sum of the known lines is
-    labelled partial, and the unknown meters are listed.
+    Validates ``facts`` at the boundary so only synthetic, schema-compliant
+    facts can be priced. ``request`` names the route, region, currency, instant,
+    every meter the build requires (for example tokens, storage, egress and
+    retries) and the requested quantity per meter. A total is given only when
+    every required meter has a known rate, billing interval and quantity, an
+    exact amount, and evidenced billing rules. Otherwise the sum of the known
+    lines is labelled partial, and the unknown meters are listed.
 
     ``request["price_types"]`` is passed to ``select_rate`` for every meter;
     when it is absent only list rates are used. If the sum of exact line
     amounts is not exact, the quote fails closed with ``PriceFactError``.
     """
+    validated_facts = load_price_facts(facts)
     _check_request(request)
     required = request.get("required_meters")
     if type(required) is not list or not required or len(required) > 64 or \
@@ -303,7 +319,7 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
             len(set(required)) != len(required):
         raise PriceFactError("required meters must be a unique non-empty list")
     usage = request.get("usage", {})
-    if type(usage) is not dict or any(k not in required for k in usage):
+    if type(usage) is not dict or any(type(k) is not str or k not in required for k in usage):
         raise PriceFactError("usage names a meter that is not required")
     lines = []
     known_sum: Decimal | None = None
@@ -316,7 +332,7 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
             lines.append(line)
             continue
         requested = _dec(quantity)
-        rate = select_rate(facts, {**request, "meter_id": meter_id, "quantity": quantity})
+        rate = _select_rate_validated(validated_facts, {**request, "meter_id": meter_id, "quantity": quantity})
         if rate["state"] != "known":
             line.update(state="unknown", reason=rate["reason"], amount=None,
                         requested_quantity=quantity)
@@ -331,7 +347,7 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
         try:
             with localcontext(_exact_context()):
                 amount = billable * _dec(rate["unit_price"]) / _dec(rate["unit_quantity"])
-        except (Inexact, InvalidOperation):
+        except (Inexact, InvalidOperation, DivisionByZero):
             line.update(state="unknown", reason="inexact_amount", amount=None,
                         requested_quantity=quantity, price_fact_id=rate["price_fact_id"])
             lines.append(line)

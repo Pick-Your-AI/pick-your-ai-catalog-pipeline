@@ -190,6 +190,17 @@ class CanonicalPriceTests(unittest.TestCase):
         result = canonical_unit_price(fact("a", unit_price="1", unit_quantity="3"))
         self.assertEqual(result, {"state": "unknown", "reason": "inexact_conversion"})
 
+    def test_invalid_or_non_synthetic_fact_is_rejected(self):
+        for bad in (
+            fact("a", synthetic=False),
+            fact("a", publication_eligible=True),
+            fact("a", price_fact_id="real-price"),
+            fact("a", unit_quantity="0"),
+            "not-a-dict",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(PriceFactError):
+                canonical_unit_price(bad)
+
 
 class SelectRateTests(unittest.TestCase):
     def test_exact_region_route_currency_match(self):
@@ -321,9 +332,27 @@ class SelectRateTests(unittest.TestCase):
         facts = load_price_facts([fact("a")])
         for bad in ({"at": "2026-11-15T10:00:00+01:00"}, {"region": None},
                     {"meter_id": "Input Tokens"}, {"price_types": ["free"]},
+                    {"price_types": [["list"]]}, {"price_types": [{"a": 1}]},
+                    {"price_types": [123]}, {"price_types": None},
                     {"quantity": 5}, {"prompt_tokens": -1}, {"currency": "usd"}):
             with self.subTest(bad=bad), self.assertRaises(PriceFactError):
                 select_rate(facts, request(**bad))
+
+    def test_post_load_mutation_and_unvalidated_facts_are_rejected(self):
+        facts = load_price_facts([fact("a")])
+        facts[0]["synthetic"] = False
+        facts[0]["price_fact_id"] = "real-price"
+        with self.assertRaises(PriceFactError):
+            select_rate(facts, request())
+        for unvalidated in (
+            [fact("a", synthetic=False)],
+            [fact("a", publication_eligible=True)],
+            [fact("a", price_fact_id="real-price")],
+            [fact("a", unit_quantity="0")],
+            (fact("a"),),
+        ):
+            with self.subTest(unvalidated=unvalidated), self.assertRaises(PriceFactError):
+                select_rate(unvalidated, request())
 
 
 class QuoteTests(unittest.TestCase):
@@ -479,6 +508,25 @@ class QuoteTests(unittest.TestCase):
         before = copy.deepcopy(self.facts)
         quote(self.facts, self.quote_request())
         self.assertEqual(self.facts, before)
+
+    def test_quote_rejects_post_load_mutation_unvalidated_facts_and_bad_price_types(self):
+        facts = load_price_facts([fact("a")])
+        facts[0]["synthetic"] = False
+        facts[0]["price_fact_id"] = "real-price"
+        with self.assertRaises(PriceFactError):
+            quote(facts, self.quote_request(required_meters=["input_tokens"],
+                                            usage={"input_tokens": "1000000"}))
+        for unvalidated in (
+            [fact("a", synthetic=False)],
+            [fact("a", unit_quantity="0")],
+            [fact("a", price_fact_id="real-price")],
+        ):
+            with self.subTest(unvalidated=unvalidated), self.assertRaises(PriceFactError):
+                quote(unvalidated, self.quote_request(required_meters=["input_tokens"],
+                                                      usage={"input_tokens": "1000000"}))
+        with self.assertRaises(PriceFactError) as caught:
+            quote(self.facts, self.quote_request(price_types=[["list"]]))
+        self.assertEqual(str(caught.exception), "price types are invalid")
 
 
 if __name__ == "__main__":
