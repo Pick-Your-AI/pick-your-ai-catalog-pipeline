@@ -11,8 +11,8 @@ Rules:
   production target.
 - A production configuration is always refused. D-010 (worker runtime and
   placement) and D-015 (production operational acceptance) are awaiting
-  decision, and no reviewed deployment record exists. This module has no path
-  that accepts production.
+  decision. This draft unconditionally refuses production and has no path
+  that accepts it.
 - Development, test and staging accept only the synthetic data class, so
   restricted data cannot enter a test artifact through this contract.
 - Endpoints use the reserved ``.invalid`` domain and are scoped to their own
@@ -27,6 +27,7 @@ Error messages are constant. They never repeat a submitted value.
 
 from __future__ import annotations
 
+from itertools import islice
 import re
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
@@ -69,9 +70,11 @@ def _ref(env: str, kind: str) -> re.Pattern[str]:
     return re.compile(rf"^urn:pya:synthetic:{kind}:{env}:[a-z0-9][a-z0-9._-]{{0,63}}$")
 
 
-def _check_endpoint(value: Any, env: str) -> str:
+def _check_endpoint(value: Any, env: str) -> tuple[str, str, str]:
     if type(value) is not str or len(value) > 256:
         _fail("endpoints: each value must be a short string")
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F or c.isspace() for c in value):
+        _fail("endpoints: unparseable locator")
     try:
         parts = urlsplit(value)
         port = parts.port
@@ -94,7 +97,7 @@ def _check_endpoint(value: Any, env: str) -> str:
         _fail("endpoints: invalid host label")
     if not _PATH.fullmatch(parts.path) or any(seg in (".", "..") for seg in parts.path.split("/")):
         _fail("endpoints: invalid path")
-    return value
+    return (parts.scheme, host, parts.path or "/")
 
 
 def _check_quota(value: Any) -> None:
@@ -127,6 +130,10 @@ def validate_environment_config(config: Any) -> dict[str, Any]:
     """
     if type(config) is not dict:
         _fail("configuration must be a plain object")
+    if type(config.get("environment")) is str and config.get("environment") == "production":
+        raise ProductionNotAuthorized(
+            "production: unconditionally refused in this draft while D-010 and D-015 are awaiting decision"
+        )
     if config.keys() != _FIELDS:
         _fail("configuration: missing or extra keys")
     if config["schema_version"] != CONFIG_VERSION or config["synthetic"] is not True:
@@ -134,18 +141,13 @@ def validate_environment_config(config: Any) -> dict[str, Any]:
     env = config["environment"]
     if type(env) is not str or env not in ENVIRONMENTS:
         _fail("environment: explicit development, test, staging or production required")
-    if env == "production":
-        raise ProductionNotAuthorized(
-            "production: refused; D-010 and D-015 are awaiting decision and no "
-            "reviewed deployment record exists"
-        )
 
     endpoints = config["endpoints"]
     if type(endpoints) is not dict or not 1 <= len(endpoints) <= _MAX_ENTRIES:
         _fail("endpoints: non-empty bounded object required")
     seen_locators = set()
     for name, value in endpoints.items():
-        if not _NAME.fullmatch(name):
+        if type(name) is not str or not _NAME.fullmatch(name):
             _fail("endpoints: invalid name")
         locator = _check_endpoint(value, env)
         if locator in seen_locators:
@@ -173,7 +175,7 @@ def validate_environment_config(config: Any) -> dict[str, Any]:
     if type(quotas) is not dict or not 1 <= len(quotas) <= _MAX_ENTRIES:
         _fail("quotas: non-empty bounded object required")
     for name, value in quotas.items():
-        if not _NAME.fullmatch(name):
+        if type(name) is not str or not _NAME.fullmatch(name):
             _fail("quotas: invalid name")
         _check_quota(value)
 
@@ -214,7 +216,7 @@ def check_isolation(configs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     reference is scoped to its own environment by ``validate_environment_config``,
     so two valid configurations cannot share one. Production is always refused.
     """
-    items = list(configs)
+    items = list(islice(configs, len(ENVIRONMENTS) + 1))
     if not items or len(items) > len(ENVIRONMENTS):
         _fail("isolation: one to four configurations required")
     envs = [validate_environment_config(item)["environment"] for item in items]

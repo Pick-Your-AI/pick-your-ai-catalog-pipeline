@@ -97,6 +97,16 @@ class ExplicitEnvironmentTests(unittest.TestCase):
         with self.assertRaises(ProductionNotAuthorized):
             validate_environment_config(item)
 
+    def test_incomplete_or_non_synthetic_production_raises_production_not_authorized(self):
+        for bad in (
+            {"environment": "production"},
+            {**config("production"), "synthetic": False},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ProductionNotAuthorized) as ctx:
+                    validate_environment_config(bad)
+                self.assertNotIn("deployment record", str(ctx.exception))
+
     def test_non_synthetic_or_wrong_version_is_refused(self):
         for key, value in (("synthetic", False), ("synthetic", "true"),
                            ("schema_version", "environment-config-1.0.0")):
@@ -150,6 +160,8 @@ class EndpointTests(unittest.TestCase):
             "https://Planner.staging.invalid/v1",
             "https://planner.staging.invalid/v1/../admin",
             "https://planner_x.staging.invalid/",
+            "\thttps://planner.staging.invalid/v1",
+            "https://planner.staging.invalid/v1\n",
             "",
             None,
         )
@@ -167,8 +179,20 @@ class EndpointTests(unittest.TestCase):
         with self.assertRaises(EnvironmentConfigError):
             validate_environment_config(item)
 
+        for a, b in (
+            ("https://planner.staging.invalid", "https://planner.staging.invalid/"),
+            ("HTTPS://planner.staging.invalid/v1", "https://planner.staging.invalid/v1"),
+        ):
+            with self.subTest(a=a, b=b):
+                item = config()
+                item["endpoints"]["planner_api"] = a
+                item["endpoints"]["artifact_staging"] = b
+                with self.assertRaises(EnvironmentConfigError):
+                    validate_environment_config(item)
+
     def test_empty_endpoints_or_bad_name_refused(self):
-        for endpoints in ({}, {"Planner": "https://planner.staging.invalid/"}, []):
+        for endpoints in ({}, {"Planner": "https://planner.staging.invalid/"},
+                          {1: "https://planner.staging.invalid/"}, []):
             with self.subTest(endpoints=endpoints):
                 item = config()
                 item["endpoints"] = endpoints
@@ -244,6 +268,10 @@ class QuotaTests(unittest.TestCase):
         item["quotas"] = {}
         with self.assertRaises(EnvironmentConfigError):
             validate_environment_config(item)
+        item = config()
+        item["quotas"] = {1: {"status": "unknown", "reason": "numeric key"}}
+        with self.assertRaises(EnvironmentConfigError):
+            validate_environment_config(item)
 
 
 class ParserTests(unittest.TestCase):
@@ -277,6 +305,19 @@ class IsolationTests(unittest.TestCase):
             with self.subTest(n=len(items)):
                 with self.assertRaises(EnvironmentConfigError):
                     check_isolation(items)
+
+    def test_unbounded_generator_stops_after_limit_plus_one(self):
+        consumed = 0
+
+        def stream():
+            nonlocal consumed
+            while True:
+                consumed += 1
+                yield config("test")
+
+        with self.assertRaises(EnvironmentConfigError):
+            check_isolation(stream())
+        self.assertEqual(consumed, 5)
 
 
 class DecisionGateTests(unittest.TestCase):
