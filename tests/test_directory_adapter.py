@@ -249,6 +249,28 @@ class LinkReportTests(unittest.TestCase):
         self.assertEqual(applied, [None, "text", None, None])
         self.assertEqual(report["vocabulary"]["modality"][3]["match"], "unlisted")
 
+    def test_paper_research_kind_context_does_not_create_candidates(self):
+        research = self.crosswalk["research_path_kinds"]
+        path = "research/T4-agents-integrations/agent-framework.md"
+        unlisted = "research/T4-agents-integrations/synthetic-paper.md"
+        commit = research["verified_at_commit"]
+        record = {
+            "record_id": "paper.fictional", "schema_version": "0.1.0", "synthetic": True,
+            "manifestation": {"canonical_url": "https://example.invalid/paper"},
+            "upstream_refs": [{"repository": research["repository"], "commit": commit, "path": p}
+                              for p in (path, unlisted)],
+        }
+        report = self.link(record, "papers")
+        self.assertEqual(report["status"], "no_builder_kind")
+        self.assertEqual(report["builder_kind_candidates"], {})
+        self.assertEqual(report["vocabulary"]["research_kind_context"], [
+            {"path": path, "commit": commit, "kinds": ["agent_framework"], "match": "listed"},
+            {"path": unlisted, "commit": commit, "kinds": [], "match": "unlisted"},
+        ])
+        self.assertIs(report["publication_eligible"], False)
+        with self.assertRaises(DirectoryLinkError):
+            assert_kind(report, "agent_framework", crosswalk=self.crosswalk)
+
     def test_schema_drift_version_and_missing_bytes_quarantine(self):
         cases = [(dataset(), b'{"changed": true}'), (dataset(), None),
                  (dataset(schema_version="0.2.0"), SCHEMA)]
@@ -296,6 +318,21 @@ class LinkReportTests(unittest.TestCase):
         self.assertEqual(conflict["subject_status"]["x.sdk"], "conflict")
         self.assertTrue(any("outside the crosswalk candidates" in issue for issue in conflict["issues"]))
 
+    def test_provisional_conflict_keeps_evidence_and_blocks_only_its_subject(self):
+        ref = {"path": "catalog/proposals/fictional.json", "id": "tool.fictional", "kind": "tool",
+               "sha256": "0" * 64}
+        record = platform(element("x.sdk", "sdk_framework", ref=ref),
+                          element("x.store", "session_store"))
+        report = link_record(record, "cloud-agents", SCHEMA, crosswalk=self.crosswalk, allow_provisional=True)
+        self.assertIs(report["provisional"], True)
+        self.assertIs(report["publication_eligible"], False)
+        self.assertEqual(report["subject_status"]["x.sdk"], "conflict")
+        self.assertEqual(report["builder_kind_candidates"]["x.sdk"], ["agent_framework"])
+        self.assertEqual(report["research_catalog_refs"], [{"subject": "x.sdk", **ref}])
+        with self.assertRaisesRegex(DirectoryLinkError, "conflict"):
+            assert_kind(report, "agent_framework", subject="x.sdk", crosswalk=self.crosswalk)
+        self.assertTrue(assert_kind(report, "memory_store", subject="x.store", crosswalk=self.crosswalk))
+
     def test_application_product_has_no_kind_and_claims_derive_separate_subjects(self):
         record = application(
             claims=[claim("c1", "capability.mcp_server", ["t1"]),
@@ -326,6 +363,21 @@ class LinkReportTests(unittest.TestCase):
             "https://example.invalid/gone": "recorded_unavailable",
             "https://example.invalid/app": "not_observed",
             "https://example.invalid/i": "not_observed"})
+
+    def test_application_mcp_candidate_requires_a_known_nonempty_claim(self):
+        subject = "app:fictional#capability.mcp_server"
+        cases = [(False, "known", False), ([], "known", False), (None, "unknown", False),
+                 (False, "unsupported", True), (["path:fictional"], "known", True)]
+        for value, status, negative in cases:
+            with self.subTest(value=value, status=status, negative=negative):
+                record = application(claims=[claim("claim:fictional", "capability.mcp_server", value,
+                                                    status=status, explicit_negative_evidence=negative)])
+                report = self.link(record, "applications")
+                self.assertEqual(report["status"], "no_builder_kind")
+                self.assertNotIn(subject, report["builder_kind_candidates"])
+                self.assertEqual(report["vocabulary"]["value_status"][0]["from"], status)
+                with self.assertRaises(DirectoryLinkError):
+                    assert_kind(report, "mcp_server", subject=subject, crosswalk=self.crosswalk)
 
     def test_pricing_is_unknown_unless_an_exact_rule_applies(self):
         def billing(*values):

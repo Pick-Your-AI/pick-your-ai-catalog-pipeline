@@ -140,12 +140,16 @@ def _dataset(crosswalk, record):
 
 def _application(crosswalk, record):
     product = record["record_id"]
+    claims = record.get("claims", [])
     facts = [{"subject": product, "entity_type": record["entity_type"]}]
     facts += [{"subject": e["id"], "entity_type": e["entity_type"]} for e in record.get("entities", [])]
-    facts += [{"subject": f'{c["subject"]["id"]}#{c["field"]}', "claim_field": c["field"]}
-              for c in record.get("claims", [])
-              if c["value_status"] == "known"]
-    claims = record.get("claims", [])
+    facts += [
+        {"subject": f'{claim["subject"]["id"]}#{claim["field"]}', "claim_field": claim["field"]}
+        for claim in claims
+        if claim["value_status"] == "known"
+        and claim.get("value")
+        and not claim.get("explicit_negative_evidence")
+    ]
     vocabulary = {
         "evidence_grade": [map_term(crosswalk, "evidence_grade", g)
                            for g in sorted({c["evidence_grade"] for c in claims})],
@@ -327,6 +331,8 @@ def assert_kind(report, kind, *, subject=None, crosswalk=None):
     if report["status"] == "quarantined":
         raise DirectoryLinkError("quarantined records cannot be linked to a builder kind")
     subject = subject or report["record_id"]
+    if report.get("subject_status", {}).get(subject) == "conflict":
+        raise DirectoryLinkError(f"{subject!r} has a research kind conflict")
     if kind not in report.get("builder_kind_candidates", {}).get(subject, []):
         raise DirectoryLinkError(f"{subject!r} has no crosswalk link to {kind!r}")
     return True

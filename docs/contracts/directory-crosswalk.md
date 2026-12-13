@@ -63,7 +63,7 @@ how directory records relate to the 29 frozen builder component kinds without ch
 | Applications | product, family, release, offering, feature, vendor, price → no builder kind | — |
 | Applications | `integration` entity → ambiguous | `integration` / `tool` |
 | Applications | `model` entity → candidate after T1 identity resolution | `model` |
-| Applications | known `capability.mcp_server` claim → separate derived subject, candidate | `mcp_server` |
+| Applications | known nonempty `capability.mcp_server` claim without explicit negative evidence → separate derived subject, candidate | `mcp_server` |
 | Papers | scholarly record → no builder kind; `upstream_refs` give informational kind context | — |
 | Cloud agents | any record → **quarantined** by default (provisional, unaccepted producer schema) | — |
 | Cloud agents (opt-in preview) | platform record and `vendor_platform` → no builder kind | — |
@@ -95,6 +95,8 @@ Real inputs observed with `scripts/check_directory_links.py` at the pinned commi
 
 The adapter treats a cloud-agents element's `research_catalog_ref` as an identity link to an existing
 research proposal (path, id, kind and sha256 at the pinned research commit). It is not a new projection.
+When the reference conflicts with the candidate kinds, the report retains both for review and
+`assert_kind` rejects the affected subject.
 
 ## Relation to the pipeline record draft
 
