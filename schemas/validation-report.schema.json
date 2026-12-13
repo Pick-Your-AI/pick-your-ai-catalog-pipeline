@@ -42,7 +42,120 @@
     "findings_truncated": {"type": "boolean"}
   },
   "allOf": [
-    {"if": {"properties": {"structural_result": {"const": "pass"}}, "required": ["structural_result"]},
-     "then": {"properties": {"gates": {"properties": {"schema": {"const": "pass"}, "semantic": {"const": "pass"}, "evidence": {"const": "pass"}}}, "findings": {"maxItems": 0}}}}
+    {
+      "if": {"properties": {"structural_result": {"const": "pass"}}, "required": ["structural_result"]},
+      "then": {
+        "properties": {
+          "gates": {"properties": {"schema": {"const": "pass"}, "semantic": {"const": "pass"}, "evidence": {"const": "pass"}}},
+          "findings": {"maxItems": 0},
+          "findings_truncated": {"const": false}
+        }
+      },
+      "else": {
+        "not": {
+          "properties": {
+            "gates": {
+              "properties": {
+                "schema": {"const": "pass"},
+                "semantic": {"const": "pass"},
+                "evidence": {"const": "pass"}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"schema": {"const": "fail"}}}}},
+      "then": {
+        "properties": {
+          "gates": {"properties": {"semantic": {"const": "not_evaluated"}, "evidence": {"const": "not_evaluated"}}},
+          "findings": {"contains": {"properties": {"gate": {"const": "schema"}}}}
+        }
+      },
+      "else": {
+        "properties": {
+          "gates": {
+            "properties": {
+              "semantic": {"enum": ["pass", "fail", "unknown"]},
+              "evidence": {"enum": ["pass", "fail"]}
+            }
+          },
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "schema"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"semantic": {"enum": ["pass", "not_evaluated"]}}}}},
+      "then": {
+        "properties": {
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "semantic"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"semantic": {"const": "unknown"}}}}},
+      "then": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "properties": {
+                "gate": {"const": "semantic"},
+                "code": {"const": "target_unresolved_no_index"}
+              }
+            },
+            "items": {
+              "if": {"properties": {"gate": {"const": "semantic"}}},
+              "then": {"properties": {"code": {"const": "target_unresolved_no_index"}}}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"evidence": {"enum": ["pass", "not_evaluated"]}}}}},
+      "then": {
+        "properties": {
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "evidence"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"findings_truncated": {"const": true}}},
+      "then": {"properties": {"findings": {"minItems": 25}}}
+    },
+    {
+      "if": {
+        "properties": {
+          "findings_truncated": {"const": false},
+          "gates": {"properties": {"semantic": {"const": "fail"}}}
+        }
+      },
+      "then": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "properties": {
+                "gate": {"const": "semantic"},
+                "code": {"not": {"const": "target_unresolved_no_index"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "findings_truncated": {"const": false},
+          "gates": {"properties": {"evidence": {"const": "fail"}}}
+        }
+      },
+      "then": {
+        "properties": {
+          "findings": {"contains": {"properties": {"gate": {"const": "evidence"}}}}
+        }
+      }
+    }
   ]
 }

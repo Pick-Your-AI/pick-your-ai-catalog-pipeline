@@ -132,6 +132,91 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             admit(b"{}", as_of="2026-12-01")
 
+    def test_json_null_fails_schema_without_crashing(self):
+        report = self.run_case(b"null")
+        self.assertEqual(report["structural_result"], "fail")
+        self.assertEqual(report["gates"]["schema"], "fail")
+        self.assertEqual(report["gates"]["semantic"], "not_evaluated")
+        self.assertEqual(report["gates"]["evidence"], "not_evaluated")
+        self.assertEqual(codes(report), {"schema_type"})
+
+    def test_more_than_25_schema_errors_sets_findings_truncated(self):
+        def many_bad_claims(record):
+            bad_claim = copy.deepcopy(record["claims"][0])
+            bad_claim["path"] = "INVALID"
+            record["claims"] = [copy.deepcopy(bad_claim) for _ in range(30)]
+        report = self.run_case(self.mutated(many_bad_claims))
+        self.assertEqual(report["gates"]["schema"], "fail")
+        self.assertEqual(len(report["findings"]), 25)
+        self.assertTrue(report["findings_truncated"])
+
+    def test_malformed_known_index_or_entry_fails_semantic_without_crashing(self):
+        def with_rel(record):
+            record["relationships"] = [{"relation": "documents", "target_id": "urn:pya:synthetic:x:1", "target_revision": 1}]
+        for bad_known in ("not-a-mapping", ["bad"], 123):
+            with self.subTest(bad_known=bad_known):
+                report = self.run_case(self.mutated(with_rel), known=bad_known)
+                self.assertEqual(report["gates"]["semantic"], "fail")
+                self.assertIn("known_index_invalid", codes(report))
+        for bad_entry in ("bad", ("paper",), ("paper", 1, "extra"), (123, 1), ("paper", "1"), ("paper", True)):
+            with self.subTest(bad_entry=bad_entry):
+                report = self.run_case(self.mutated(with_rel), known={"urn:pya:synthetic:x:1": bad_entry})
+                self.assertEqual(report["gates"]["semantic"], "fail")
+                self.assertIn("known_target_invalid", codes(report))
+
+    def test_evidence_gate_rejects_blank_basis_and_synthetic_reproduction(self):
+        def reproduced(record):
+            record["claims"][0]["evidence"]["verification"] = "independently_reproduced"
+        r1 = self.run_case(self.mutated(reproduced))
+        self.assertEqual(r1["gates"]["schema"], "pass")
+        self.assertEqual(r1["gates"]["evidence"], "fail")
+        self.assertEqual(codes(r1), {"synthetic_claim_cannot_be_reproduced"})
+
+        def blank_basis(record):
+            record["claims"][0]["evidence"]["basis"] = "   "
+        r2 = self.run_case(self.mutated(blank_basis))
+        self.assertEqual(r2["gates"]["evidence"], "fail")
+        self.assertEqual(codes(r2), {"evidence_basis_blank"})
+
+        def bad_receipt(record):
+            record["claims"][0]["evidence"]["receipt_ref"] = "urn:pya:real:receipt:1"
+        r3 = self.run_case(self.mutated(bad_receipt))
+        self.assertEqual(r3["gates"]["evidence"], "fail")
+        self.assertEqual(codes(r3), {"evidence_receipt_not_synthetic"})
+
+        def confident_unknown(record):
+            record["claims"][1]["evidence"]["confidence"] = "High"
+        r4 = self.run_case(self.mutated(confident_unknown))
+        self.assertEqual(r4["gates"]["evidence"], "fail")
+        self.assertEqual(codes(r4), {"unknown_claim_must_be_unverified"})
+
+    def test_report_schema_rejects_contradictory_failing_reports(self):
+        validator = Draft202012Validator(REPORT_SCHEMA)
+        base_fail = self.run_case(b"null")
+        # 1. schema pass with schema finding
+        r1 = copy.deepcopy(base_fail)
+        r1["gates"].update({"schema": "pass", "semantic": "fail", "evidence": "pass"})
+        self.assertTrue(list(validator.iter_errors(r1)))
+        # 2. schema fail with semantic pass
+        r2 = copy.deepcopy(base_fail)
+        r2["gates"]["semantic"] = "pass"
+        self.assertTrue(list(validator.iter_errors(r2)))
+        # 3. structural_result fail with all gates pass
+        r3 = copy.deepcopy(self.run_case(dump(GOOD)))
+        r3["structural_result"] = "fail"
+        self.assertTrue(list(validator.iter_errors(r3)))
+        # 4. evidence fail with no findings and findings_truncated=False
+        r4 = copy.deepcopy(base_fail)
+        r4["gates"].update({"schema": "pass", "semantic": "pass", "evidence": "fail"})
+        r4["findings"] = []
+        self.assertTrue(list(validator.iter_errors(r4)))
+        # 5. evidence pass with evidence finding
+        r5 = copy.deepcopy(base_fail)
+        r5["gates"].update({"schema": "pass", "semantic": "fail", "evidence": "pass"})
+        r5["findings"] = [{"gate": "semantic", "code": "self_reference", "path": "/relationships/0"},
+                          {"gate": "evidence", "code": "evidence_basis_blank", "path": "/claims/0/evidence/basis"}]
+        self.assertTrue(list(validator.iter_errors(r5)))
+
 
 if __name__ == "__main__":
     unittest.main()

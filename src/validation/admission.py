@@ -7,12 +7,13 @@ are always reported as not evaluated here.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
 import json
 import re
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
@@ -78,7 +79,8 @@ def _finding(gate: str, code: str, path: str = "") -> dict[str, str]:
 def _schema_findings(record: Any) -> list[dict[str, str]]:
     errors = sorted(_record_validator().iter_errors(record), key=lambda e: (list(map(str, e.absolute_path)), e.validator))
     out = []
-    for error in errors[:MAX_FINDINGS]:
+    # Keep up to MAX_FINDINGS + 1 so callers can detect truncation beyond MAX_FINDINGS.
+    for error in errors[: MAX_FINDINGS + 1]:
         parts = [str(p) for p in error.absolute_path]
         out.append(_finding("schema", "schema_" + re.sub(r"(?<!^)(?=[A-Z])", "_", error.validator).lower(), "/" + "/".join(parts) if parts else ""))
     return out
@@ -86,6 +88,8 @@ def _schema_findings(record: Any) -> list[dict[str, str]]:
 
 def _semantic_findings(record: dict, as_of: datetime, known: Mapping | None) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
+    if known is not None and not isinstance(known, Mapping):
+        out.append(_finding("semantic", "known_index_invalid", "/relationships"))
     paths = [c["path"] for c in record["claims"]]
     if len(set(paths)) != len(paths):
         out.append(_finding("semantic", "duplicate_claim_path", "/claims"))
@@ -110,9 +114,14 @@ def _semantic_findings(record: dict, as_of: datetime, known: Mapping | None) -> 
         if known is None:
             out.append(_finding("semantic", "target_unresolved_no_index", where))
             continue
+        if not isinstance(known, Mapping):
+            continue
         target = known.get(rel["target_id"])
         if target is None:
             out.append(_finding("semantic", "target_not_found", where))
+            continue
+        if not (isinstance(target, tuple) and len(target) == 2 and type(target[0]) is str and type(target[1]) is int):
+            out.append(_finding("semantic", "known_target_invalid", where))
             continue
         kind, revision = target
         if revision != rel["target_revision"]:
@@ -125,12 +134,22 @@ def _semantic_findings(record: dict, as_of: datetime, known: Mapping | None) -> 
 
 
 def _evidence_findings(record: dict) -> list[dict[str, str]]:
-    # Structure only: this does not grade, accept or verify any evidence.
+    # Structure and synthetic-fixture rules only: never grades or accepts evidence.
     out = []
+    synthetic = record.get("synthetic") is True
     for i, claim in enumerate(record["claims"]):
         evidence = claim["evidence"]
-        if claim["value_type"] != "unknown" and not all(k in evidence for k in ("class", "confidence", "verification", "basis")):
-            out.append(_finding("evidence", "evidence_fields_missing", f"/claims/{i}/evidence"))
+        where = f"/claims/{i}/evidence"
+        if not evidence["basis"].strip():
+            out.append(_finding("evidence", "evidence_basis_blank", f"{where}/basis"))
+        if synthetic and evidence["verification"] == "independently_reproduced":
+            out.append(_finding("evidence", "synthetic_claim_cannot_be_reproduced", f"{where}/verification"))
+        elif not synthetic and evidence["verification"] == "independently_reproduced" and "receipt_ref" not in evidence:
+            out.append(_finding("evidence", "reproduced_claim_missing_receipt", where))
+        if synthetic and "receipt_ref" in evidence and not evidence["receipt_ref"].startswith("urn:pya:synthetic:"):
+            out.append(_finding("evidence", "evidence_receipt_not_synthetic", f"{where}/receipt_ref"))
+        if claim["value_type"] == "unknown" and evidence["confidence"] != "Unverified":
+            out.append(_finding("evidence", "unknown_claim_must_be_unverified", f"{where}/confidence"))
     return out
 
 
@@ -149,12 +168,11 @@ def admit(raw: bytes, *, as_of: str, known: Mapping[str, tuple[str, int]] | None
         raise ValueError("as_of must be a UTC instant such as 2026-01-01T00:00:00Z")
     findings: list[dict[str, str]] = []
     gates = {g: "not_evaluated" for g in GATES}
-    record = None
     try:
         record = parse_untrusted_json(raw, max_bytes=MAX_BYTES)
     except UnsafeJSONError:
         findings.append(_finding("schema", "unsafe_json"))
-    if record is not None:
+    else:
         if _has_number(record):
             # Fractional or exponent numbers are never decoded as binary floats.
             findings.append(_finding("schema", "json_fraction_or_exponent_number"))

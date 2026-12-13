@@ -11,7 +11,7 @@ Refs [CP-07.01, issue #33](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 3. Control characters in any key or text are rejected. The draft schema patterns use `$`, which would accept a final newline.
 4. The wire version must be `catalog-pipeline-draft-0.1.0`. Unknown fields fail the schema.
 5. Local semantic checks: duplicate claim paths and identities, a decimal claim without a unit, source times after `as_of`, self references, and relationship targets. Targets are checked only when the caller passes `known` (ID to kind and revision). Without it the semantic gate is `unknown`, not `pass`. Wrong-kind rules exist only for `supersedes` (same kind) and `cites` (target is a paper). Other relation kinds are not checked.
-6. Evidence structure: the required evidence fields are present. This does not grade or verify evidence.
+6. Evidence structure: evidence `basis` is non-blank, synthetic records cannot claim `independently_reproduced` (matching the synthetic fixture rule) and any synthetic `receipt_ref` stays in `urn:pya:synthetic:`, and `unknown` claims remain `Unverified`. This does not grade or verify evidence.
 
 ## Report
 
