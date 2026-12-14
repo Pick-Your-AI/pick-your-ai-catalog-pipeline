@@ -28,6 +28,7 @@ from datetime import datetime
 import gzip
 import json
 import re
+from urllib.parse import urlsplit
 
 # Draft mapping of release channel to source-use operations. Each value uses
 # only the OPERATIONS vocabulary of the CP-03.01 evaluator
@@ -95,9 +96,21 @@ def _json_value(value):
         raise ProjectionError("value_not_json") from None
 
 
+def _https_link_ok(value):
+    if type(value) is not str or not value.startswith("https://") or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and bool(parsed.hostname)
+
+
 def _notice_ok(notice):
-    return (type(notice) is dict and all(type(notice.get(k)) is str and notice[k] for k in NOTICE_KEYS)
-            and notice["link"].startswith("https://"))
+    return (type(notice) is dict
+            and all(_non_empty_text(notice.get(k)) for k in NOTICE_KEYS)
+            and _https_link_ok(notice["link"]))
 
 
 def project(record, channel, as_of, notices, decide):
@@ -214,7 +227,7 @@ def verify_notices(projection, artifact, *, translated=False):
             if got.get(key) != want[key]:
                 errors.append(f"notice_{key}_changed")
         if translated:
-            if type(got.get("change_indication")) is not str or not got["change_indication"]:
+            if not _non_empty_text(got.get("change_indication")):
                 errors.append("notice_change_indication_missing")
         elif got.get("change_indication") != want["change_indication"]:
             errors.append("notice_change_indication_changed")

@@ -172,6 +172,21 @@ class ProjectionTest(unittest.TestCase):
         broken = {(U + "decision:a", "n1"): dict(NOTICE, link="http://example.invalid/x")}
         p, _ = build([field("a")], notices=broken)
         self.assertEqual(p["fields"], [])
+        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
+                         "https://example.invalid/x ", "https://example.invalid:bad/x"):
+            bad_notices = {(U + "decision:a", "n1"): dict(NOTICE, link=bad_link)}
+            with self.subTest(bad_link=bad_link):
+                p, _ = build([field("a")], notices=bad_notices)
+                self.assertEqual(p["fields"], [])
+                self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
+                with self.assertRaises(ProjectionError) as ctx:
+                    build([field("a", mandatory=True)], notices=bad_notices)
+                self.assertEqual(str(ctx.exception), "mandatory_field_withheld")
+        for blank_key in ("credit", "license", "change_indication"):
+            bad_notices = {(U + "decision:a", "n1"): dict(NOTICE, **{blank_key: "   "})}
+            with self.subTest(blank_key=blank_key):
+                p, _ = build([field("a")], notices=bad_notices)
+                self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
 
     def test_decision_without_reference_or_error_is_withheld(self):
         def no_refs(request):
@@ -223,6 +238,12 @@ class ProjectionTest(unittest.TestCase):
             bad = dict(valid, as_of=bad_as_of)
             with self.subTest(bad_as_of=bad_as_of):
                 self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
+        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
+                         "https://example.invalid/x\n", "http://example.invalid/x"):
+            bad = json.loads(json.dumps(valid))
+            bad["notices"][0]["link"] = bad_link
+            with self.subTest(bad_link=bad_link):
+                self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
 
 
 class NoticeSurvivalTest(unittest.TestCase):
@@ -251,6 +272,11 @@ class NoticeSurvivalTest(unittest.TestCase):
         translated["notices"][0]["change_indication"] = ""
         self.assertEqual(verify_notices(self.p, translated, translated=True),
                          ["notice_change_indication_missing"])
+        for blank in ("   ", "\t\n"):
+            translated["notices"][0]["change_indication"] = blank
+            with self.subTest(blank=blank):
+                self.assertEqual(verify_notices(self.p, translated, translated=True),
+                                 ["notice_change_indication_missing"])
         translated["notices"][0]["credit"] = "Translated credit"
         self.assertIn("notice_credit_changed", verify_notices(self.p, translated, translated=True))
 

@@ -50,7 +50,7 @@
           "decision_id": {"type": "string", "minLength": 1},
           "notice_id": {"type": "string", "minLength": 1},
           "credit": {"type": "string", "minLength": 1},
-          "link": {"type": "string", "pattern": "^https://"},
+          "link": {"type": "string", "pattern": "^https://(?:[^/@\\s?#]+@)?(?:\\[[^\\]\\s]+\\]|[^/:@\\s?#]+)(?::[0-9]+)?(?:[/?#][^\\s]*)?$(?![\\s\\S])"},
           "license": {"type": "string", "minLength": 1},
           "change_indication": {"type": "string", "minLength": 1}
         }
