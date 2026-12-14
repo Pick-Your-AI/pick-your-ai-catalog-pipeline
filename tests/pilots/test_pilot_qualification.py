@@ -40,11 +40,20 @@ def real_candidate():
 
 
 def accepted_register(c, *, synthetic=True, prefix="urn:pya:synthetic:"):
+    receipt = {
+        "reviewer": prefix + "person:reviewer",
+        "scope": "decision",
+        "url": ("https://source.example.invalid/decisions/D-009" if synthetic
+                else "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/1"),
+        "reviewed_commit": "0" * 40,
+        "submitted_at": "2026-12-01T00:00:00Z",
+        "synthetic": synthetic,
+    }
     record = {
         "id": PILOT_DECISION_ID, "status": "Accepted",
         "accepted_by": [prefix + "role:domain-owner"],
         "actual_approvers": [prefix + "person:approver"],
-        "evidence": [prefix + "receipt:decision"],
+        "evidence": [receipt],
         "selected_pilots": [{"candidate_id": c["candidate_id"], "revision": c["revision"],
                              "slot": c["slot"]}],
     }
@@ -174,6 +183,18 @@ class SyntheticRehearsalTests(unittest.TestCase):
                          ("decision_duplicated",))
         self.assertEqual(gate(full(c, decision_register=[]), "selection_decision").reasons,
                          ("decision_register_invalid",))
+        for bad_item in ("", "   ", None):
+            register = accepted_register(c)
+            register["decisions"][0]["actual_approvers"] = [bad_item]
+            register["decisions"][0]["accepted_by"] = [bad_item]
+            register["decisions"][0]["evidence"] = [bad_item]
+            reasons = gate(full(c, decision_register=register), "selection_decision").reasons
+            self.assertIn("decision_approvers_missing", reasons)
+            self.assertIn("decision_evidence_missing", reasons)
+        register = accepted_register(c)
+        register["decisions"][0]["evidence"] = [{}]
+        self.assertIn("decision_evidence_missing",
+                      gate(full(c, decision_register=register), "selection_decision").reasons)
 
     def test_unknown_status_value_fails_closed(self):
         c = candidate()
@@ -215,6 +236,59 @@ class RealCandidateBoundaryTests(unittest.TestCase):
         report = full(candidate(synthetic=False))
         self.assertEqual(gate(report, "shape").reasons, ("synthetic_identity_flag_mismatch",))
         self.assertEqual(report.outcome, "not_qualified")
+
+    def test_real_candidate_rejects_synthetic_product_source_or_material_ids(self):
+        cases = []
+        c_prod = real_candidate()
+        c_prod["product_id"] = "urn:pya:synthetic:product:forged"
+        cases.append(("product_id", c_prod))
+        c_src = real_candidate()
+        c_src["sources"][0]["source_id"] = "urn:pya:synthetic:source:forged"
+        cases.append(("source_id", c_src))
+        c_mat = real_candidate()
+        c_mat["sources"][0]["material_id"] = "urn:pya:synthetic:material:forged"
+        cases.append(("material_id", c_mat))
+        c_fsrc = real_candidate()
+        c_fsrc["fields"][0]["sources"] = [dict(SRC)]
+        cases.append(("field_source", c_fsrc))
+        for name, item in cases:
+            with self.subTest(name):
+                report = full(item)
+                self.assertEqual(gate(report, "shape").reasons, ("synthetic_identity_flag_mismatch",))
+                self.assertTrue(all(g.status == "not_evaluated" for g in report.gates[1:]))
+                self.assertEqual(report.outcome, "not_qualified")
+
+    def test_real_candidate_rejects_synthetic_decision_record_or_receipt_boolean(self):
+        c = real_candidate()
+        rights, _ = permit_all("urn:pya:decision:test-placeholder")
+
+        def run_real(register):
+            return full(c, decision_register=register, rights_check=rights,
+                        review_check=review_ok("urn:pya:review:test-placeholder"),
+                        consumer_check=consumer_ok("urn:pya:receipt:test-placeholder"))
+
+        reg_ev = accepted_register(c, synthetic=False, prefix="urn:pya:test:")
+        reg_ev["decisions"][0]["evidence"][0]["synthetic"] = True
+        self.assertIn("synthetic_decision_for_real_candidate",
+                      gate(run_real(reg_ev), "selection_decision").reasons)
+
+        reg_rec = accepted_register(c, synthetic=False, prefix="urn:pya:test:")
+        reg_rec["decisions"][0]["synthetic"] = True
+        self.assertIn("synthetic_decision_for_real_candidate",
+                      gate(run_real(reg_rec), "selection_decision").reasons)
+
+        reg_refs = accepted_register(c, synthetic=False, prefix="urn:pya:test:")
+        reg_refs["decisions"][0]["references"] = ["urn:pya:synthetic:doc:ref"]
+        self.assertIn("synthetic_decision_for_real_candidate",
+                      gate(run_real(reg_refs), "selection_decision").reasons)
+
+        for bad_item in ("", "   ", None):
+            reg_blank = accepted_register(c, synthetic=False, prefix="urn:pya:test:")
+            reg_blank["decisions"][0]["actual_approvers"] = [bad_item]
+            reg_blank["decisions"][0]["evidence"] = [bad_item]
+            reasons = gate(run_real(reg_blank), "selection_decision").reasons
+            self.assertIn("decision_approvers_missing", reasons)
+            self.assertIn("decision_evidence_missing", reasons)
 
 
 class DomainAndExclusionTests(unittest.TestCase):

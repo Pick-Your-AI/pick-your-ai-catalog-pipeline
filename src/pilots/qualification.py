@@ -93,6 +93,11 @@ SYNTHETIC_PREFIX = "urn:pya:synthetic:"
 _SYNTHETIC_ID = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*\Z")
 _REVISION = re.compile(r"(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})\Z")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_COMMIT_HEX = re.compile(r"[0-9a-fA-F]{40}\Z")
+_ISO_TIMESTAMP = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})\Z",
+    re.ASCII,
+)
 _CONSUMER = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 _MAX_TEXT = 512
 _MAX_SOURCES = 16
@@ -175,6 +180,61 @@ def _is_synthetic_ref(value):
     return type(value) is not str or value.startswith(SYNTHETIC_PREFIX)
 
 
+def _add_synthetic_mismatch(errors):
+    if "synthetic_identity_flag_mismatch" not in errors:
+        errors.append("synthetic_identity_flag_mismatch")
+
+
+def _has_synthetic_text(value, depth=0):
+    if depth > 32:
+        return True
+    if type(value) is str:
+        return SYNTHETIC_PREFIX in value
+    if type(value) in (list, tuple):
+        return any(_has_synthetic_text(item, depth + 1) for item in value)
+    if type(value) is dict:
+        return any(_has_synthetic_text(k, depth + 1) or _has_synthetic_text(v, depth + 1)
+                   for k, v in value.items())
+    return SYNTHETIC_PREFIX in str(value)
+
+
+def _receipt_url(value):
+    if not _text(value, 2048) or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        _ = parts.port
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and bool(parts.hostname)
+            and parts.username is None and parts.password is None)
+
+
+def _receipt_timestamp(value):
+    if type(value) is not str or not _ISO_TIMESTAMP.fullmatch(value):
+        return False
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).utcoffset() is not None
+    except ValueError:
+        return False
+
+
+def _valid_evidence_entry(entry, *, synthetic_candidate):
+    if type(entry) is dict:
+        return (
+            _text(entry.get("reviewer"), 256)
+            and _text(entry.get("scope"), 256)
+            and _receipt_url(entry.get("url"))
+            and type(entry.get("reviewed_commit")) is str
+            and _COMMIT_HEX.fullmatch(entry["reviewed_commit"]) is not None
+            and _receipt_timestamp(entry.get("submitted_at"))
+            and type(entry.get("synthetic")) is bool
+        )
+    if synthetic_candidate:
+        return _text(entry, 256)
+    return False
+
+
 def _gate(gate, status, reasons=()):
     return GateResult(gate, status, tuple(reasons), RESPONSIBLE_ROLE[gate],
                       None if status == "met" else NEXT_ACTION[gate])
@@ -195,7 +255,7 @@ def _shape_errors(c):
     elif c["synthetic"] and not _SYNTHETIC_ID.fullmatch(c["candidate_id"]):
         errors.append("synthetic_candidate_id_not_reserved")
     elif not c["synthetic"] and c["candidate_id"].startswith(SYNTHETIC_PREFIX):
-        errors.append("synthetic_identity_flag_mismatch")
+        _add_synthetic_mismatch(errors)
     if type(c["revision"]) is not int or not 1 <= c["revision"] <= 2**31:
         errors.append("revision_invalid")
     if type(c["slot"]) is not str or c["slot"] not in SLOTS:
@@ -204,6 +264,8 @@ def _shape_errors(c):
         errors.append("domain_invalid")
     if not _text(c["product_id"], 256):
         errors.append("product_id_invalid")
+    elif not c["synthetic"] and c["product_id"].startswith(SYNTHETIC_PREFIX):
+        _add_synthetic_mismatch(errors)
     if _time(c["as_of"]) is None:
         errors.append("as_of_invalid")
     if c["artifact_digest"] is not None and not (
@@ -225,6 +287,10 @@ def _shape_errors(c):
             if not (_text(s["source_id"], 256) and _text(s["material_id"], 256)):
                 errors.append(f"source[{i}]:identity_invalid")
                 continue
+            if not c["synthetic"] and (
+                    s["source_id"].startswith(SYNTHETIC_PREFIX)
+                    or s["material_id"].startswith(SYNTHETIC_PREFIX)):
+                _add_synthetic_mismatch(errors)
             key = (s["source_id"], s["material_id"])
             if key in seen:
                 errors.append(f"source[{i}]:duplicate")
@@ -257,8 +323,13 @@ def _shape_errors(c):
                 or not (_text(r["source_id"], 256) and _text(r["material_id"], 256))
                 for r in refs):
             errors.append(f"field[{j}]:sources_invalid")
-        elif len({(r["source_id"], r["material_id"]) for r in refs}) != len(refs):
-            errors.append(f"field[{j}]:duplicate_source")
+        else:
+            if len({(r["source_id"], r["material_id"]) for r in refs}) != len(refs):
+                errors.append(f"field[{j}]:duplicate_source")
+            if not c["synthetic"] and any(
+                    r["source_id"].startswith(SYNTHETIC_PREFIX)
+                    or r["material_id"].startswith(SYNTHETIC_PREFIX) for r in refs):
+                _add_synthetic_mismatch(errors)
     return errors
 
 
@@ -280,15 +351,22 @@ def _selection_gate(c, register):
     approvers = record.get("actual_approvers")
     accepted_by = record.get("accepted_by")
     evidence = record.get("evidence")
-    if not (type(approvers) is list and approvers and type(accepted_by) is list and accepted_by):
+    if not (type(approvers) is list and approvers and all(_text(x, 256) for x in approvers)
+            and type(accepted_by) is list and accepted_by
+            and all(_text(x, 256) for x in accepted_by)):
         reasons.append("decision_approvers_missing")
-    if not (type(evidence) is list and evidence):
+    if not (type(evidence) is list and evidence and all(
+            _valid_evidence_entry(entry, synthetic_candidate=c["synthetic"])
+            for entry in evidence)):
         reasons.append("decision_evidence_missing")
     if not c["synthetic"]:
-        named = [entry for value in (approvers, accepted_by, evidence)
-                 if type(value) is list for entry in value]
-        if register.get("synthetic") is True or any(
-                SYNTHETIC_PREFIX in json.dumps(entry, default=str) for entry in named):
+        has_synthetic_evidence = type(evidence) is list and any(
+            type(entry) is dict and entry.get("synthetic") is not False
+            for entry in evidence)
+        if (register.get("synthetic") not in (None, False)
+                or record.get("synthetic") not in (None, False)
+                or has_synthetic_evidence
+                or _has_synthetic_text(record)):
             reasons.append("synthetic_decision_for_real_candidate")
     # [gap] The register does not yet have a field that names the selected
     # candidates. This gate needs the accepted D-009 record to list each exact
