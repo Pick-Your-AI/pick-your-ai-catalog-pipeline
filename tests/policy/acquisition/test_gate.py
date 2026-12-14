@@ -252,6 +252,43 @@ class GateTest(unittest.TestCase):
         self.assertEqual(len(h2.sink.data), 2)
         self.assertIn(first.evidence["key"], h2.sink.data)
 
+    def test_shared_sink_keeps_distinct_identities_across_gate_instances(self):
+        shared_sink = Sink()
+        decide = lambda _: Verdict(True)
+        fetch = lambda _: b"synthetic body"
+
+        gate1 = Gate([rule()], decide, fetch, shared_sink, lambda: 1000)
+        out1 = gate1.request(req())
+        self.assertEqual(out1.status, "sent")
+
+        # Recreated / separate Gate instance with identical rule, clock, and content.
+        gate2 = Gate([rule()], decide, fetch, shared_sink, lambda: 1000)
+        out2 = gate2.request(req())
+        self.assertEqual(out2.status, "sent")
+
+        self.assertNotEqual(out1.evidence["key"], out2.evidence["key"])
+        self.assertEqual(len(shared_sink.data), 2)
+        self.assertIn(out1.evidence["key"], shared_sink.data)
+        self.assertIn(out2.evidence["key"], shared_sink.data)
+        self.assertEqual(shared_sink.data[out1.evidence["key"]][0], b"synthetic body")
+        self.assertEqual(shared_sink.data[out2.evidence["key"]][0], b"synthetic body")
+
+        class FailingSharedSink(Sink):
+            def __init__(self, backing):
+                self.data = backing.data
+
+            def put(self, key, body, meta):
+                self.data[key] = (body, meta)
+                raise OSError("disk full")
+
+        gate3 = Gate([rule()], decide, fetch, FailingSharedSink(shared_sink), lambda: 1000)
+        failed = gate3.request(req())
+        self.assertEqual((failed.status, failed.reasons, failed.evidence),
+                         ("denied", ("store_failed",), None))
+        self.assertEqual(len(shared_sink.data), 2)
+        self.assertIn(out1.evidence["key"], shared_sink.data)
+        self.assertIn(out2.evidence["key"], shared_sink.data)
+
 
 if __name__ == "__main__":
     unittest.main()

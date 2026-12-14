@@ -38,6 +38,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import secrets
 from urllib.parse import unquote, urlsplit
 
 DENIED, SENT = "denied", "sent"
@@ -199,8 +200,9 @@ class Gate:
         if request["store"]:
             expires = datetime.fromtimestamp(now + rule.retention_seconds, timezone.utc)
             content_sha256 = hashlib.sha256(body).hexdigest()
+            nonce = secrets.token_hex(16)
             key_material = (
-                f"{rule.source_id}\x00{rule.material_id}\x00{content_sha256}\x00{self.outbound_calls}"
+                f"{rule.source_id}\x00{rule.material_id}\x00{content_sha256}\x00{self.outbound_calls}\x00{nonce}"
             ).encode("utf-8")
             evidence = {
                 "key": hashlib.sha256(key_material).hexdigest(),
