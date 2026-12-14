@@ -45,7 +45,7 @@ A new revision needs a new quarantine attempt with a strictly higher revision. A
 
 ## Fit with the synthetic provenance ledger
 
-`ledger_review_trace(case, decision_id)` returns `{"state": "synthetic_review_receipt", "receipt_id": ...}` for a current approval and `{"state": "unreviewed"}` otherwise. Decision IDs are at most 159 characters, the maximum that matches the review receipt pattern in the CP-06.01 synthetic claim ledger from [PR #132](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/132).
+`ledger_review_trace(case, decision_id)` returns `{"state": "synthetic_review_receipt", "receipt_id": ...}` for a current approval and `{"state": "unreviewed"}` otherwise. The receipt identity is derived from both the case and the decision (`urn:pya:synthetic:review-receipt:<sha256>`), and decision IDs are at most 159 characters to match the identifier limit in the CP-06.01 synthetic claim ledger from [PR #132](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/132).
 
 ## Limits
 

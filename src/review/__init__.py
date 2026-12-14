@@ -175,31 +175,49 @@ def _valid(case, decision):
     return decision.fields_sha256 == fields_digest(case.data, decision.fields)
 
 
+def _superseded_fields(decisions):
+    covered = {}
+    for resolver in decisions:
+        for ref in resolver.resolves:
+            covered.setdefault(ref, set()).update(resolver.fields)
+    return covered
+
+
+def _active_entries(case):
+    # Supersession is permanent per resolved field: a decision stays excluded on
+    # resolved fields even if the resolution later lapses, while retaining any
+    # unaffected fields outside the resolution's field scope.
+    superseded = _superseded_fields(case.decisions)
+    entries = []
+    for decision in case.decisions:
+        remaining = tuple(p for p in decision.fields
+                          if p not in superseded.get(decision.decision_id, ()))
+        if remaining and _valid(case, decision):
+            entries.append((decision, remaining))
+    return entries
+
+
 def _current(case):
-    # Supersession is permanent: a resolved decision never becomes live again,
-    # even when the resolution itself later lapses (for example after an edit).
-    resolved = {ref for d in case.decisions for ref in d.resolves}
-    return [d for d in case.decisions
-            if d.decision_id not in resolved and _valid(case, d)]
+    return [decision for decision, _ in _active_entries(case)]
 
 
-def _conflicts(decisions, scope):
-    approvals = [d for d in decisions if d.scope == scope and d.outcome == "approve"]
-    rejects = [d for d in decisions if d.scope == scope and d.outcome == "reject"]
+def _conflicts(entries, scope):
+    approvals = [(d, fs) for d, fs in entries if d.scope == scope and d.outcome == "approve"]
+    rejects = [(d, fs) for d, fs in entries if d.scope == scope and d.outcome == "reject"]
     pairs = []
-    for a in approvals:
-        for r in rejects:
-            if set(a.fields) & set(r.fields):
+    for a, afs in approvals:
+        for r, rfs in rejects:
+            if set(afs) & set(rfs):
                 pairs.append((a.decision_id, r.decision_id))
     return sorted(pairs)
 
 
-def _scope_state(case, decisions, scope):
-    if _conflicts(decisions, scope):
+def _scope_state(case, entries, scope):
+    if _conflicts(entries, scope):
         return "needs_resolution"
-    if any(d.scope == scope and d.outcome == "reject" for d in decisions):
+    if any(d.scope == scope and d.outcome == "reject" for d, _ in entries):
         return "rejected"
-    covered = {p for d in decisions if d.scope == scope and d.outcome == "approve" for p in d.fields}
+    covered = {p for d, fs in entries if d.scope == scope and d.outcome == "approve" for p in fs}
     if covered != {path for path, _ in case.data}:
         return scope + "_review"
     return "approved"
@@ -210,11 +228,11 @@ def state(case):
     _case(case)
     if case.gate_state != "needs_independent_review":
         return "needs_input"
-    decisions = _current(case)
-    if any(d.outcome == "needs_input" for d in decisions):
+    entries = _active_entries(case)
+    if any(d.outcome == "needs_input" for d, _ in entries):
         return "needs_input"
     for scope in SCOPES:
-        result = _scope_state(case, decisions, scope)
+        result = _scope_state(case, entries, scope)
         if result != "approved":
             return result
     return "accepted"
@@ -249,26 +267,27 @@ def decide(case, *, decision_id, reviewer, scope, outcome, fields,
         _fail("Decision fields must be a non-empty tuple of candidate paths")
     if case.gate_state != "needs_independent_review":
         _fail("A quarantined revision cannot be reviewed")
-    if scope == "rights" and _scope_state(case, _current(case), "evidence") != "approved":
+    if scope == "rights" and _scope_state(case, _active_entries(case), "evidence") != "approved":
         _fail("Rights review requires evidence approval of every field first")
     if type(resolves) is not tuple or len(resolves) > MAX_RESOLVES:
         _fail("Resolved decisions must be a bounded tuple")
     if resolves:
-        live = {d.decision_id: d for d in _current(case)}
+        entries = _active_entries(case)
+        live = {d.decision_id: (d, fs) for d, fs in entries}
         if any(type(ref) is not str or ref not in live for ref in resolves):
             _fail("A resolution must name current decisions")
         named = set(resolves)
         if len(named) != len(resolves):
             _fail("A resolution must name each decision only once")
-        pairs = [pair for pair in _conflicts(list(live.values()), scope)
+        pairs = [pair for pair in _conflicts(entries, scope)
                  if named & set(pair)]
         if not named <= {i for pair in pairs for i in pair}:
             _fail("A resolution may only resolve conflicting decisions in its scope")
         if any(not set(pair) <= named for pair in pairs):
             _fail("A resolution must name every decision of each conflict it touches")
-        if reviewer.actor_id in {live[i].reviewer.actor_id for pair in pairs for i in pair}:
+        if reviewer.actor_id in {live[i][0].reviewer.actor_id for pair in pairs for i in pair}:
             _fail("A resolver must not be a party to the conflict")
-        overlap = {p for a, r in pairs for p in set(live[a].fields) & set(live[r].fields)}
+        overlap = {p for a, r in pairs for p in set(live[a][1]) & set(live[r][1])}
         if not overlap <= set(fields):
             _fail("A resolution must cover every conflicted field")
     decision = Decision(decision_id, reviewer, scope, outcome, tuple(sorted(fields)),
@@ -304,13 +323,30 @@ def decision_document(case, decision_id):
     _fail("Decision is not in the case")
 
 
+def _receipt_id(case, document):
+    payload = json.dumps(
+        {
+            "candidate_id": case.candidate_id,
+            "candidate_revision": document["candidate_revision"],
+            "decision_id": document["decision_id"],
+            "evidence_packet_sha256": document["evidence_packet_sha256"],
+            "fields_sha256": document["fields_sha256"],
+            "scope": document["scope"],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    digest = hashlib.sha256(payload.encode("ascii")).hexdigest()
+    return f"urn:pya:synthetic:review-receipt:{digest}"
+
+
 def ledger_review_trace(case, decision_id):
     """Review trace in the shape of the CP-06.01 synthetic claim ledger."""
     document = decision_document(case, decision_id)
-    if (not document["valid_for_current_revision"] or document["outcome"] != "approve"
-            or decision_id not in {d.decision_id for d in _current(case)}):
+    if not document["valid_for_current_revision"] or document["outcome"] != "approve":
         return {"state": "unreviewed"}  # stale or overruled by a resolution
-    return {"state": "synthetic_review_receipt", "receipt_id": decision_id}
+    return {"state": "synthetic_review_receipt", "receipt_id": _receipt_id(case, document)}
 
 
 def packet_view(case):
@@ -329,8 +365,8 @@ def packet_view(case):
             continue
         diff.append({"path": path, "before": before.get(path), "after": after.get(path),
                      "change": change})
-    resolved = {ref for d in case.decisions for ref in d.resolves}
-    current = _current(case)
+    superseded = _superseded_fields(case.decisions)
+    entries = _active_entries(case)
     return {
         "synthetic": True,
         "satisfies_real_gate": False,
@@ -340,12 +376,13 @@ def packet_view(case):
         "gate_state": case.gate_state,
         "evidence_packet_sha256": case.evidence_packet_sha256,
         "diff": diff if case.previous_data else [],
-        "current_decision_ids": sorted(d.decision_id for d in current),
+        "current_decision_ids": sorted(d.decision_id for d, _ in entries),
         "stale_decision_ids": sorted(d.decision_id for d in case.decisions if not _valid(case, d)),
         "superseded_decision_ids": sorted(
-            d.decision_id for d in case.decisions if d.decision_id in resolved
+            d.decision_id for d in case.decisions
+            if set(d.fields) <= superseded.get(d.decision_id, set())
         ),
-        "conflicts": {scope: [list(pair) for pair in _conflicts(current, scope)] for scope in SCOPES},
+        "conflicts": {scope: [list(pair) for pair in _conflicts(entries, scope)] for scope in SCOPES},
     }
 
 

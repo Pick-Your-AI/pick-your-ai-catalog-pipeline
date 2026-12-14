@@ -206,8 +206,9 @@ class BindingTests(unittest.TestCase):
         self.assertEqual(view["diff"], [{"path": "spec.context_tokens", "before": 8192,
                                          "after": 4096, "change": "changed"}])
         self.assertEqual(ledger_review_trace(case, U + "decision:1"), {"state": "unreviewed"})
-        self.assertEqual(ledger_review_trace(case, U + "decision:2"),
-                         {"state": "synthetic_review_receipt", "receipt_id": U + "decision:2"})
+        trace_two = ledger_review_trace(case, U + "decision:2")
+        self.assertEqual(trace_two["state"], "synthetic_review_receipt")
+        self.assertRegex(trace_two["receipt_id"], r"^urn:pya:synthetic:review-receipt:[0-9a-f]{64}$")
 
     def test_restoring_a_changed_field_requires_a_new_approval(self):
         case, history = new_case()
@@ -301,30 +302,65 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual(view["superseded_decision_ids"], [U + "decision:2", U + "decision:3"])
         self.assertEqual(view["stale_decision_ids"], [])
         self.assertTrue(decision_document(resolved, U + "decision:1")["valid_for_current_revision"])
-        self.assertEqual(ledger_review_trace(resolved, U + "decision:1"),
-                         {"state": "synthetic_review_receipt", "receipt_id": U + "decision:1"})
+        trace_one = ledger_review_trace(resolved, U + "decision:1")
+        self.assertEqual(trace_one["state"], "synthetic_review_receipt")
+        self.assertRegex(trace_one["receipt_id"], r"^urn:pya:synthetic:review-receipt:[0-9a-f]{64}$")
+
+    def test_partial_resolution_preserves_unaffected_fields_in_multi_field_decision(self):
+        case, _ = new_case()
+        case = add(case, 1, reviewer=R1, fields=("spec.context_tokens",))
+        case = add(case, 2, reviewer=R1, fields=("spec.name", "spec.open_weights"))
+        case = add(case, 3, reviewer=R2, outcome="reject", fields=("spec.name",))
+        self.assertEqual(state(case), "needs_resolution")
+        resolved = add(case, 4, reviewer=R3, outcome="approve",
+                       fields=("spec.name",), resolves=(2, 3))
+        view = packet_view(resolved)
+        # decision:2 remains current on unaffected field spec.open_weights.
+        self.assertEqual(state(resolved), "rights_review")
+        self.assertEqual(view["current_decision_ids"],
+                         [U + "decision:1", U + "decision:2", U + "decision:4"])
+        self.assertEqual(view["superseded_decision_ids"], [U + "decision:3"])
+        self.assertEqual(view["conflicts"]["evidence"], [])
+        self.assertTrue(decision_document(resolved, U + "decision:2")["valid_for_current_revision"])
+        self.assertEqual(ledger_review_trace(resolved, U + "decision:2")["state"],
+                         "synthetic_review_receipt")
+        # An unaffected rejection on a multi-field decision also stays active.
+        rej_case, _ = new_case()
+        rej_case = add(rej_case, 1, reviewer=R1, outcome="reject",
+                       fields=("spec.name", "spec.open_weights"))
+        rej_case = add(rej_case, 2, reviewer=R2, outcome="approve", fields=("spec.name",))
+        rej_resolved = add(rej_case, 3, reviewer=R3, outcome="approve",
+                           fields=("spec.name",), resolves=(1, 2))
+        self.assertEqual(state(rej_resolved), "rejected")
 
     def test_decision_receipts_bind_to_distinct_case_identity(self):
         case_one, _ = new_case()
         other_id = U + "candidate:two"
         other_attempt = attempt(1, candidate=other_id)[-1]
         case_two = open_case(candidate_id=other_id, author=AUTHOR, data=dict(DATA),
-                             evidence_packet_sha256=OTHER_PACKET, gate_attempt=other_attempt)
+                             evidence_packet_sha256=PACKET, gate_attempt=other_attempt)
+        same_decision_id = U + "decision:1"
         case_one = add(case_one, 1, fields=("spec.name",))
-        case_two = decide(case_two, decision_id=U + "decision:two-1", reviewer=R1,
+        case_two = decide(case_two, decision_id=same_decision_id, reviewer=R1,
                           scope="evidence", outcome="approve", fields=("spec.name",),
-                          candidate_revision=1, evidence_packet_sha256=OTHER_PACKET)
-        doc_one = decision_document(case_one, U + "decision:1")
-        doc_two = decision_document(case_two, U + "decision:two-1")
+                          candidate_revision=1, evidence_packet_sha256=PACKET)
+        doc_one = decision_document(case_one, same_decision_id)
+        doc_two = decision_document(case_two, same_decision_id)
         self.assertEqual(doc_one["candidate_id"], CANDIDATE)
         self.assertEqual(doc_two["candidate_id"], other_id)
         self.assertNotEqual(doc_one["candidate_id"], doc_two["candidate_id"])
+        trace_one = ledger_review_trace(case_one, same_decision_id)
+        trace_two = ledger_review_trace(case_two, same_decision_id)
+        self.assertEqual(trace_one["state"], "synthetic_review_receipt")
+        self.assertEqual(trace_two["state"], "synthetic_review_receipt")
+        self.assertNotEqual(trace_one["receipt_id"], trace_two["receipt_id"])
+        self.assertEqual(trace_one, ledger_review_trace(case_one, same_decision_id))
         schema = json.loads((ROOT / "schemas/review-decision.schema.json").read_text())
         validator = Draft202012Validator(schema)
         self.assertEqual(list(validator.iter_errors(doc_one)), [])
         self.assertEqual(list(validator.iter_errors(doc_two)), [])
         with self.assertRaises(ReviewError):
-            decision_document(case_two, U + "decision:1")
+            decision_document(case_two, U + "decision:other")
 
     def test_resolution_must_name_conflicting_current_decisions(self):
         case, _ = new_case()
@@ -416,8 +452,10 @@ class QueueAndSchemaTests(unittest.TestCase):
         case = add(case, decision_id.removeprefix(prefix))
         document = decision_document(case, decision_id)
         self.assertTrue(validator.is_valid(document))
-        self.assertEqual(ledger_review_trace(case, decision_id),
-                         {"state": "synthetic_review_receipt", "receipt_id": decision_id})
+        trace = ledger_review_trace(case, decision_id)
+        self.assertEqual(trace["state"], "synthetic_review_receipt")
+        self.assertRegex(trace["receipt_id"], r"^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,140}$")
+        self.assertLessEqual(len(trace["receipt_id"]), 159)
         with self.assertRaises(ReviewError):
             add(case, decision_id.removeprefix(prefix) + "a")
         self.assertFalse(validator.is_valid({**document, "decision_id": decision_id + "a"}))
@@ -435,7 +473,7 @@ class QueueAndSchemaTests(unittest.TestCase):
         case = add(case, suffix)
         trace = ledger_review_trace(case, decision_id)
         self.assertTrue(validator.is_valid(trace))
-        self.assertFalse(validator.is_valid({**trace, "receipt_id": decision_id + "a"}))
+        self.assertFalse(validator.is_valid({**trace, "receipt_id": U + "a" * 142}))
 
 
     def test_schema_patterns_refuse_a_trailing_newline(self):
