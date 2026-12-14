@@ -10,9 +10,9 @@ Status: proposal. Everything here is synthetic. It is a rehearsal of the order o
 4. Check that the objects match the manifest exactly (names, sizes and hashes).
 5. Check approvers and rights now, at promotion time.
 6. Upload the immutable objects, then the manifest and signature.
-7. Switch one conditional pointer. If another promotion won, nothing changes.
+7. Switch one conditional pointer. The store checks the expected pointer and candidate revocation in the same locked operation.
 
-Until step 7, nothing is discoverable as current. A failure at any step leaves the prior release current. `read_current` is the consumer side: it returns data only if the current candidate is not revoked and the signature and every hash verify. It refuses a revoked current release with a fixed-text error, and never falls back to an unverified or revoked object.
+Verification and upload use the same captured packet and artifact inputs. The new release becomes discoverable when the pointer moves. If an upload fails, the candidate is revoked during upload, or another promotion wins the race, this attempt leaves the pointer unchanged. `read_current` returns data only for an unrevoked candidate with a verified signature and matching hashes. It refuses a revoked current release with a fixed-text error.
 
 ## Decisions that stay open
 
@@ -28,7 +28,7 @@ A gate that does not return exactly `True`, or that raises, refuses the promotio
 ## Limits
 
 - "promoted" means only that the synthetic store switched its pointer. It is not a release, a rights clearance or a consumer acceptance.
-- The manifest format here is a minimal draft. It is not the CP-10.01 snapshot manifest (draft PR #138). A later change can bind the two.
+- The promotion draft uses a minimal manifest separate from the CP-10.01 snapshot manifest added in [PR #138](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/138). Binding the two manifests is future work.
 - Rollback, withdrawal and retention are CP-10.03.
 - No real object store, network call or key is used.
 

@@ -82,6 +82,34 @@ class PromoteTests(unittest.TestCase):
         view = read_current(store, CHANNEL, toy_verify)
         self.assertEqual(view["candidate_id"], "urn:pya:synthetic:candidate:two")
 
+    def test_promotion_keeps_captured_inputs_across_gates(self):
+        store = SyntheticMemoryStore()
+        packet, manifest, signature, bodies = candidate("one", 1)
+        expected_candidate = packet["candidate_id"]
+        expected_approvers = tuple(packet["approvers"])
+        expected_rights = tuple(packet["rights_decision_refs"])
+        expected_bodies = bodies.copy()
+
+        def verify_and_release_fixture_inputs(manifest_bytes, signature_bytes):
+            packet["approvers"].clear()
+            packet["rights_decision_refs"].clear()
+            packet.clear()
+            bodies.clear()
+            return toy_verify(manifest_bytes, signature_bytes)
+
+        fixture_gates = gates(
+            verify_signature=verify_and_release_fixture_inputs,
+            approvers_authorized=lambda approvers, channel: approvers == expected_approvers,
+            rights_active=lambda refs, channel: refs == expected_rights,
+        )
+        result = promote(store, packet, manifest, signature, bodies, fixture_gates)
+
+        self.assertEqual(result["outcome"], "promoted")
+        self.assertEqual(read_current(store, CHANNEL, toy_verify), {
+            "candidate_id": expected_candidate, "sequence": 1,
+            "manifest": manifest, "objects": expected_bodies,
+        })
+
     def test_gates_are_required_and_fail_closed(self):
         store = SyntheticMemoryStore()
         parts = candidate("one", 1)

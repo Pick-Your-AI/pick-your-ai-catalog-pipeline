@@ -132,7 +132,10 @@ def _identifier(value: Any) -> str:
 
 
 def _packet(value: Any) -> dict:
-    if type(value) is not dict or set(value) != _PACKET_FIELDS:
+    if type(value) is not dict or len(value) != len(_PACKET_FIELDS):
+        raise PromotionError("unexpected or missing packet fields")
+    value = value.copy()
+    if value.keys() != _PACKET_FIELDS:
         raise PromotionError("unexpected or missing packet fields")
     if value["schema_version"] != PACKET_VERSION or value["synthetic"] is not True:
         raise PromotionError("only synthetic packets of this version are accepted")
@@ -142,9 +145,13 @@ def _packet(value: Any) -> dict:
         raise PromotionError("expected a lowercase SHA-256 digest")
     for key in ("approvers", "rights_decision_refs"):
         items = value[key]
-        if type(items) is not list or not 1 <= len(items) <= 32 \
-                or len({_identifier(i) for i in items}) != len(items):
+        if type(items) is not list or len(items) > 32:
             raise PromotionError("expected a bounded list of distinct identifiers")
+        identifiers = tuple(items)
+        if not 1 <= len(identifiers) <= 32 \
+                or len({_identifier(item) for item in identifiers}) != len(identifiers):
+            raise PromotionError("expected a bounded list of distinct identifiers")
+        value[key] = identifiers
     if value["requested_by"] in value["approvers"]:
         raise PromotionError("the requester cannot approve their own promotion")
     sequence = value["sequence"]
@@ -152,11 +159,15 @@ def _packet(value: Any) -> dict:
         raise PromotionError("expected a positive integer sequence")
     expected = value["expected_current"]
     if expected is not None:
-        if type(expected) is not dict or set(expected) != {"candidate_id", "sequence"}:
+        if type(expected) is not dict or len(expected) != 2:
+            raise PromotionError("expected_current must be null or a candidate and sequence")
+        expected = expected.copy()
+        if expected.keys() != {"candidate_id", "sequence"}:
             raise PromotionError("expected_current must be null or a candidate and sequence")
         _identifier(expected["candidate_id"])
         if type(expected["sequence"]) is not int or expected["sequence"] < 1:
             raise PromotionError("expected a positive integer sequence")
+        value["expected_current"] = expected
     return value
 
 
@@ -203,13 +214,16 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
     """
     if type(gates) is not Gates:
         raise PromotionError("explicit gates are required")
+    # Use the same captured inputs for verification and upload, even across callbacks.
     packet = _packet(packet)
     entries = read_manifest(manifest, packet["candidate_id"])
-    if type(signature) is not bytes or type(objects) is not dict \
-            or any(type(k) is not str or type(v) is not bytes for k, v in objects.items()):
+    if type(signature) is not bytes or type(objects) is not dict:
+        raise PromotionError("signature and objects must be bytes")
+    objects = objects.copy()
+    if any(type(name) is not str or type(body) is not bytes for name, body in objects.items()):
         raise PromotionError("signature and objects must be bytes")
     channel, candidate = packet["channel"], packet["candidate_id"]
-    # 1. Obsolete, revoked and replayed candidates, before any other work.
+    # 1. Obsolete, revoked and replayed candidates, before invoking any gate.
     current = store.current(channel)
     if store.is_revoked(candidate):
         return _refuse("candidate_revoked", packet)
@@ -236,9 +250,9 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
         if len(body) != entry["bytes"] or _sha256(body) != entry["sha256"]:
             return _refuse("object_hash_mismatch", packet)
     # 3. Approvers and rights, evaluated now, not at request time.
-    if not _gate(gates.approvers_authorized, tuple(packet["approvers"]), channel):
+    if not _gate(gates.approvers_authorized, packet["approvers"], channel):
         return _refuse("approvers_not_authorized", packet)
-    if not _gate(gates.rights_active, tuple(packet["rights_decision_refs"]), channel):
+    if not _gate(gates.rights_active, packet["rights_decision_refs"], channel):
         return _refuse("rights_not_active", packet)
     # 4. Upload immutable objects. None is discoverable until the pointer moves.
     try:
