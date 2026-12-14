@@ -14,8 +14,9 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
 
@@ -25,15 +26,38 @@ MAX_FINDINGS = 25
 MAX_BYTES = 262_144
 GATES = ("schema", "semantic", "evidence", "rights", "acceptance")
 _ROOT = Path(__file__).resolve().parents[2]
+_UTC_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
+_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*\Z")
+_URI_FORBIDDEN = re.compile(r'[\x00-\x20\x7f-\x9f<>"{}|\\^`]')
+_FORMAT_CHECKER = FormatChecker()
+
+
+@_FORMAT_CHECKER.checks("uri")
+def _valid_uri(value: Any) -> bool:
+    if type(value) is not str or not value or _URI_FORBIDDEN.search(value) is not None:
+        return False
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    if not parsed.scheme or _URI_SCHEME.fullmatch(parsed.scheme) is None:
+        return False
+    if parsed.scheme.lower() in ("http", "https"):
+        try:
+            _ = parsed.port
+        except ValueError:
+            return False
+        return bool(parsed.netloc and parsed.hostname)
+    return bool(parsed.netloc or parsed.path)
 
 
 def _record_validator() -> Draft202012Validator:
     schema = json.loads((_ROOT / "schemas/v0.1/catalog-record.schema.json").read_text(encoding="utf-8"))
-    return Draft202012Validator(schema)
+    return Draft202012Validator(schema, format_checker=_FORMAT_CHECKER)
 
 
 def _instant(value: Any) -> datetime | None:
-    if type(value) is not str or len(value) != 20 or not value.endswith("Z"):
+    if type(value) is not str or _UTC_SECOND.fullmatch(value) is None:
         return None
     try:
         return datetime.fromisoformat(value[:-1] + "+00:00")

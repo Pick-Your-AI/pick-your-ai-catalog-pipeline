@@ -217,6 +217,42 @@ class AdmissionTests(unittest.TestCase):
                           {"gate": "evidence", "code": "evidence_basis_blank", "path": "/claims/0/evidence/basis"}]
         self.assertTrue(list(validator.iter_errors(r5)))
 
+    def test_source_uri_format_is_enforced(self):
+        for good_url in (
+            "https://example.invalid/synthetic/fictional-lab",
+            "https://example.invalid:8443/synthetic/model?v=1#frag",
+        ):
+            with self.subTest(good_url=good_url):
+                report = self.run_case(self.mutated(lambda r, u=good_url: r["claims"][0]["sources"][0].update(url=u)))
+                self.assertEqual(report["structural_result"], "pass")
+        for bad_url in (
+            "not-a-url",
+            "example.invalid/no-scheme",
+            "https://",
+            "https://example.invalid/has space",
+            "https://example.invalid:badport/path",
+        ):
+            with self.subTest(bad_url=bad_url):
+                report = self.run_case(self.mutated(lambda r, u=bad_url: r["claims"][0]["sources"][0].update(url=u)))
+                self.assertEqual(report["gates"]["schema"], "fail")
+                self.assertIn("schema_format", codes(report))
+
+    def test_utc_second_requires_uppercase_t_and_ascii_digits(self):
+        for bad_ts in (
+            "2026-12-01 00:00:00Z",
+            "2026-12-01t00:00:00Z",
+            "2026-12-01_00:00:00Z",
+            "2026-02-30T00:00:00Z",
+        ):
+            with self.subTest(bad_ts=bad_ts):
+                with self.assertRaises(ValueError):
+                    admit(dump(GOOD), as_of=bad_ts)
+                report = self.run_case(
+                    self.mutated(lambda r, ts=bad_ts: r["claims"][0]["sources"][0].update(observed_at=ts)),
+                )
+                self.assertEqual(report["gates"]["semantic"], "fail")
+                self.assertIn("instant_not_utc_second", codes(report))
+
 
 if __name__ == "__main__":
     unittest.main()
