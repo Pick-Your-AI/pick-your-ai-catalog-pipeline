@@ -33,6 +33,8 @@ _DIMENSIONS = {
     "precision": ("precision",),
     "workload": ("workload_id",),
     "metric": ("metric_id",),
+    "unit": ("unit",),
+    "measurement_scope": ("measurement_scope",),
     "direction": ("direction",),
 }
 _PRECEDENCE = ("withheld", "incompatible", "insufficient_evidence")

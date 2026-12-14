@@ -16,7 +16,9 @@ def m(name, low, high, **over):
         "task_id": "urn:pya:synthetic:task:one", "dataset_id": "urn:pya:synthetic:dataset:one",
         "dataset_version": "v1", "hardware_id": "urn:pya:synthetic:hardware:one",
         "precision": "fp16", "workload_id": "urn:pya:synthetic:workload:one",
-        "metric_id": "urn:pya:synthetic:metric:throughput", "direction": "higher_is_better",
+        "metric_id": "urn:pya:synthetic:metric:throughput",
+        "unit": "tokens/s", "measurement_scope": "end-to-end",
+        "direction": "higher_is_better",
         "low": low, "high": high, "n_runs": 5, "confidence_level": "0.95",
         "display_use": "permitted", "excluded_configurations": [],
     }
@@ -63,6 +65,8 @@ class CompareTests(unittest.TestCase):
             "precision:differs": {"precision": "int8"},
             "workload:differs": {"workload_id": "urn:pya:synthetic:workload:two"},
             "metric:differs": {"metric_id": "urn:pya:synthetic:metric:latency"},
+            "unit:differs": {"unit": "requests/s"},
+            "measurement_scope:differs": {"measurement_scope": "decode-only"},
             "direction:differs": {"direction": "lower_is_better"},
             "evidence_label:differs": {"evidence_label": "vendor_claim"},
             "statistic:differs": {"confidence_level": "0.9"},
@@ -75,11 +79,15 @@ class CompareTests(unittest.TestCase):
 
     def test_unknown_condition_is_insufficient_not_incompatible(self):
         for field, reason in (("hardware_id", "hardware:unknown"), ("precision", "precision:unknown"),
-                              ("dataset_version", "dataset:unknown"), ("direction", "direction:unknown")):
-            value = "unknown" if field == "direction" else None
-            result = compare(m("a", "100", "110"), m("b", "50", "60", **{field: value}), "urn:pya:synthetic:cmp:5")
-            self.assertEqual(result["verdict"], "insufficient_evidence", field)
-            self.assertIn(reason, result["reasons"])
+                              ("dataset_version", "dataset:unknown"), ("direction", "direction:unknown"),
+                              ("unit", "unit:unknown"), ("measurement_scope", "measurement_scope:unknown")):
+            values = ("unknown",) if field == "direction" else ((None, "unknown") if field in ("unit", "measurement_scope") else (None,))
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    result = compare(m("a", "100", "110"), m("b", "50", "60", **{field: value}), "urn:pya:synthetic:cmp:5")
+                    self.assertEqual(result["verdict"], "insufficient_evidence", field)
+                    self.assertEqual(result["relation"], "not_assessed")
+                    self.assertIn(reason, result["reasons"])
 
     def test_differing_dataset_still_reported_with_missing_version(self):
         a = m("a", "100", "110")
@@ -186,6 +194,10 @@ class CompareTests(unittest.TestCase):
         other = m("b", "50", "60")
         bad = [m("c", "110", "100"), m("c", "1", "2", extra=1), m("c", 1.5, "2"),
                m("c", "1", "2", display_use="maybe"), m("c", "1", "2", state="unknown"),
+               m("c", "1", "2", unit=""), m("c", "1", "2", unit="tokens/s\n"),
+               m("c", "1", "2", measurement_scope=""), m("c", "1", "2", measurement_scope="end-to-end\n"),
+               {k: v for k, v in m("c", "1", "2").items() if k != "unit"},
+               {k: v for k, v in m("c", "1", "2").items() if k != "measurement_scope"},
                dict(good, measurement_id="https://example.invalid/x"), "text", None]
         for item in bad:
             with self.assertRaises(ComparabilityError):
@@ -219,6 +231,19 @@ class RankSetTests(unittest.TestCase):
     def test_absent_member_withholds_the_order(self):
         out = rank_set([m("a", "50", "60"), absent("b")], "urn:pya:synthetic:set4")
         self.assertEqual((out["ordering"], out["ranked"]), ("withheld", None))
+
+    def test_unit_or_measurement_scope_mismatch_or_unknown_withholds_set(self):
+        for override in (
+            {"unit": "requests/s"},
+            {"unit": None},
+            {"unit": "unknown"},
+            {"measurement_scope": "decode-only"},
+            {"measurement_scope": None},
+            {"measurement_scope": "unknown"},
+        ):
+            with self.subTest(override=override):
+                out = rank_set([m("a", "50", "60"), m("b", "100", "110", **override)], "urn:pya:synthetic:set6")
+                self.assertEqual((out["ordering"], out["ranked"]), ("withheld", None))
 
     def test_bad_set_sizes(self):
         for bad in ([], [m("a", "1", "2")], "x"):

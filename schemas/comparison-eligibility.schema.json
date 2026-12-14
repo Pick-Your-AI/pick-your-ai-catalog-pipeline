@@ -72,7 +72,7 @@
     "measurement": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["measurement_id", "ranking_scope", "state", "evidence_label", "review", "task_id", "dataset_id", "dataset_version", "hardware_id", "precision", "workload_id", "metric_id", "direction", "low", "high", "n_runs", "confidence_level", "display_use", "excluded_configurations"],
+      "required": ["measurement_id", "ranking_scope", "state", "evidence_label", "review", "task_id", "dataset_id", "dataset_version", "hardware_id", "precision", "workload_id", "metric_id", "unit", "measurement_scope", "direction", "low", "high", "n_runs", "confidence_level", "display_use", "excluded_configurations"],
       "properties": {
         "measurement_id": {"$ref": "#/$defs/synthetic_id"},
         "ranking_scope": {"enum": ["model_benchmark", "contributor_leaderboard"]},
@@ -86,6 +86,8 @@
         "precision": {"oneOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_]{0,31}$(?![\\s\\S])"}, {"type": "null"}]},
         "workload_id": {"$ref": "#/$defs/nullable_id"},
         "metric_id": {"$ref": "#/$defs/nullable_id"},
+        "unit": {"oneOf": [{"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$(?![\\s\\S])"}, {"type": "null"}]},
+        "measurement_scope": {"oneOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$(?![\\s\\S])"}, {"type": "null"}]},
         "direction": {"enum": ["higher_is_better", "lower_is_better", "unknown"]},
         "low": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
         "high": {"oneOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},

@@ -7,8 +7,8 @@ Status: proposal. Everything here is synthetic. It is not a benchmark service an
 | Verdict | Meaning |
 | --- | --- |
 | `compatible` | Both measurements pass every check. A relation is given. |
-| `incompatible` | A condition differs (task, dataset and version, hardware, precision, workload, metric, direction, evidence label or statistic level), or the scope is not a model benchmark. |
-| `insufficient_evidence` | A condition is unknown, a measurement is absent, fewer than two runs, no confidence level, no independent review, or an `estimate` evidence label. |
+| `incompatible` | A condition differs (task, dataset and version, hardware, precision, workload, metric, unit, measurement scope, direction, evidence label or statistic level), or the scope is not a model benchmark. |
+| `insufficient_evidence` | A condition (including unit or measurement scope) is unknown, a measurement is absent, fewer than two runs, no confidence level, no independent review, or an `estimate` evidence label. |
 | `withheld` | Display use is denied or unknown. Every field derived from the measurements is removed from the result; only the measurement ids are kept. |
 
 When several verdicts apply, `withheld` wins, then `incompatible`, then `insufficient_evidence`. All reasons are listed as `dimension:code`. Different known datasets with a missing version produce both `dataset:differs` and `dataset:unknown`. Under `withheld`, only the `source_use:` reasons are listed, because the other reasons are derived from the withheld measurement.
