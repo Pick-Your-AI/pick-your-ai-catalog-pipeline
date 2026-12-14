@@ -78,8 +78,8 @@ they need measured workload data.
 - This repository does not publish a security email address, a response-time
   promise or a support period, and this draft does not add one.
 - Public issue templates must tell reporters not to post credentials, personal
-  data, private evidence or exploit detail. The data-correction template already
-  does so.
+  data, private evidence or exploit details. Both public issue templates
+  (`data-correction.yml` and `work-package.yml`) do so.
 - Incident steps are in the [security incident runbook](../runbooks/security-incident.md).
 
 ## Open decisions

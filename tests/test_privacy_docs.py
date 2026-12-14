@@ -55,14 +55,16 @@ class PrivacyDocumentTests(unittest.TestCase):
         self.assertIn("docs/runbooks/security-incident.md", security)
 
     def test_public_issue_templates_warn_against_sensitive_content(self):
-        templates = sorted((ROOT / ".github/ISSUE_TEMPLATE").glob("*.yml"))
+        template_dir = ROOT / ".github/ISSUE_TEMPLATE"
+        templates = sorted([*template_dir.glob("*.yml"), *template_dir.glob("*.yaml")])
+        self.assertTrue(templates)
         for path in templates:
             if path.name == "config.yml":
                 self.assertNotIn("mailto:", path.read_text())
                 continue
             text = path.read_text().lower()
-            self.assertIn("credential", text, path.name)
-            self.assertIn("personal", text, path.name)
+            for marker in ("credential", "personal", "private evidence", "exploit detail", "security.md"):
+                self.assertIn(marker, text, f"{path.name} missing {marker}")
 
     def test_draft_does_not_close_the_issue(self):
         for path in DOCS[1:]:

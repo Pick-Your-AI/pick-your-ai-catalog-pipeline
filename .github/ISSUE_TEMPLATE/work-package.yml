@@ -4,7 +4,7 @@ title: 'CP — '
 body:
   - type: markdown
     attributes:
-      value: Do not include credentials, private evidence, personal data or restricted source text. Follow SECURITY.md for vulnerabilities.
+      value: Do not include credentials, private evidence, personal data, exploit details or restricted source text. Follow SECURITY.md for vulnerabilities.
   - type: textarea
     id: outcome
     attributes:
