@@ -64,7 +64,7 @@ they are the ground this proposal stands on, not part of the decision.
 | Application pricing has four amount states and seven billing periods. | `pick-your-ai-applications` `schemas/pricing.schema.json` at `96b3c6d8e504008eec63118183d0c169bba35171`: `amount_status` in `known, unknown, contact_sales, custom`; `billing_period` in `one_time, day, week, month, year, usage, null`. |
 | Application claim `value_status` has six values; `evidence_grade` has four; relations have nine. | `pick-your-ai-applications` `schemas/application.schema.json` at the same commit: `value_status` in `known, unknown, not_disclosed, not_applicable, disputed, unsupported`; `evidence_grade` in `primary_documentation, vendor_claim, independent_measurement, estimate`; `relation` in `renamed_from, replaces, replaced_by, fork_of, member_of, sold_by, integrates_with, uses_model, discontinued_successor`. |
 | The pipeline's 27 `entity_kind` values are a **different list** from the 29 builder kinds. | `schemas/v0.1/catalog-record.schema.json:24` (27 values, verified). The Knowledge-Base #5 report for this repo and the upper ontology proposal both record this; it is not a conflict, it is two vocabularies with a crosswalk between them. |
-| The frozen-dictionary gate exists as a draft, not yet merged. | Knowledge-Base #12 (open, `+1177`, 9 files): `dictionary/upper.json` (16 upper classes), `dictionary/terms.json` (30 concepts, all `status: draft`), `vocab/_template.yaml`, `scripts/check_dictionary.py`, `dictionary-gate` and `handback` workflows. A `frozen` concept cannot be changed or removed, only deprecated with `deprecated_by`. |
+| The frozen-dictionary gate is merged. | Knowledge-Base #12 (merged 2026-12-08): `dictionary/upper.json` (16 upper classes), `dictionary/terms.json`, `vocab/_template.yaml`, `scripts/check_dictionary.py`, `dictionary-gate` and `handback` workflows are on Knowledge-Base `main`. A `frozen` concept cannot be changed or removed, only deprecated with `deprecated_by`. |
 
 ## 3. Recommended: accept the 13 proposed rules
 
@@ -96,12 +96,19 @@ to accept it as written. Rationale is grounded in the pinned upstream values in 
 
 ### 3.4 Relation (5 rules)
 
+The proposed targets below are **pipeline relation values** -- the crosswalk's
+`relation` target is "pipeline relation (PR #114 draft and v0.1)"
+(`src/directory/crosswalk.json`), matching the `relationships[].relation` enum
+in `schemas/v0.1/catalog-record.schema.json`. They are not contract v1 relation
+values; contract v1 defines no such relation enum here, and accepting these
+rules changes no v1 contract (section 1).
+
 | Source term | Proposed target | Rationale |
 | --- | --- | --- |
-| `subset_of` | `member_of` | A subset relation is membership in the v1 relation vocabulary. |
+| `subset_of` | `member_of` | A subset relation is membership in the pipeline relation vocabulary. |
 | `translated_from` | `derived_from` | A translation is derived from its source. |
-| `evaluates_with` | `evaluated_on` | Evaluating with a benchmark is evaluating on it, in v1's relation spelling. |
-| `sold_by` | `offered_by` | A seller offers the item; v1's relation is `offered_by`. |
+| `evaluates_with` | `evaluated_on` | Evaluating with a benchmark is evaluating on it, in the pipeline relation spelling. |
+| `sold_by` | `offered_by` | A seller offers the item; the pipeline relation is `offered_by`. |
 | `fork_of` | `derived_from` | A fork is derived from its upstream. |
 
 ## 4. Explicitly not decided here (referred, not redefined)
@@ -111,7 +118,7 @@ to accept it as written. Rationale is grounded in the pinned upstream values in 
 | Modality `Code, Time Series, Geospatial, Robotics, Scientific` (5) | `unmapped` | **Research #40.** These need new v1 modality values, which is a contract change. The pipeline must not invent them. Until #40 decides, they stay unmapped and unapplied. |
 | Billing `known:recurring`, `known:one_time` (2) | `unmapped` | **Research #39 (Pricebook).** Recurring and one-time prices have no v1 `billing_class` value. |
 | Value status `disputed` (1) | `unmapped` | **Research #40 / glossary.** A disputed value is neither known nor unknown; it needs a shared status-scheme decision (upper ontology open decision 5: one `upper.Status` with a closed scheme per axis). |
-| Relations `mirrors, renamed_from, integrates_with, uses_model, discontinued_successor` (5) | `unmapped` | **Owning producers / #40.** No v1 relation carries these meanings; do not force a match. `renamed_from` is an identity event, `integrates_with` and `uses_model` are capability facts, `mirrors` and `discontinued_successor` need a meaning decision first. |
+| Relations `mirrors, renamed_from, integrates_with, uses_model, discontinued_successor` (5) | `unmapped` | **Owning producers / #40.** No pipeline relation value carries these meanings; do not force a match. `renamed_from` is an identity event, `integrates_with` and `uses_model` are capability facts, `mirrors` and `discontinued_successor` need a meaning decision first. |
 | Value status `unsupported` (1) | `conflict` | **Stays conflict.** The applications spelling `unsupported` and the pipeline field state `unsupported` mean different things (see #116). Never map across a conflict. |
 | Modality `Multimodal` (1) | `aggregate` | **Stays aggregate.** It is a marker for a list of component modalities, not one modality. The adapter lists the components separately. |
 
@@ -189,7 +196,7 @@ recommendation.
 
 [`vocab-handback-draft.yaml`](vocab-handback-draft.yaml) is the draft of
 `Knowledge-Base/vocab/pick-your-ai-catalog-pipeline.yaml`, filled from the
-[Knowledge-Base #12 template](https://github.com/3x3xX3N0N/Knowledge-Base/blob/dictionary-gate/vocab/_template.yaml).
+[Knowledge-Base #12 template](https://github.com/Pick-Your-AI/Knowledge-Base/blob/main/vocab/_template.yaml).
 It is kept here as a **draft** so the vocabulary can be reviewed in this repo first; it is
 not the hand-back itself. The hand-back is a PR to Knowledge-Base, opened only after the
 vocabulary in sections 3-5 is accepted, with `handback: ready` and `Closes` lines for
