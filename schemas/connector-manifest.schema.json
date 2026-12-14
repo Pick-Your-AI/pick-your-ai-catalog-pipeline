@@ -151,9 +151,7 @@
             "$ref": "#/$defs/synthetic_id"
           },
           "product_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "$ref": "#/$defs/synthetic_id"
           },
           "source_id": {
             "$ref": "#/$defs/synthetic_id"

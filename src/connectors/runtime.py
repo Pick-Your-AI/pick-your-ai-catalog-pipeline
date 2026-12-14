@@ -251,12 +251,17 @@ class _Run:
             if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
                 return None
         host = parts.netloc
+        best = None
+        best_len = -1
         for dest in scope["destinations"]:
             prefix = dest["path_prefix"]
             if host == dest["host"] and (parts.path == prefix or parts.path.startswith(
                     prefix if prefix.endswith("/") else prefix + "/")):
-                return dest
-        return None
+                norm_len = len(prefix.rstrip("/") or "/")
+                if norm_len > best_len:
+                    best = dest
+                    best_len = norm_len
+        return best
 
     def _rights(self, scope, as_of):
         request = {

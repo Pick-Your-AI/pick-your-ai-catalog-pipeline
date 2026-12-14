@@ -53,9 +53,10 @@ A manifest declares, for one adapter:
   the optional `credential_ids` the transport may get for that destination) and
   the `credential_ids` the scope may use.
 
-`manifest_errors()` also rejects duplicate scope or credential ids, a scope that
-uses an undeclared credential, a destination that lists a credential its scope
-does not list, and a declared credential that no scope uses.
+`manifest_errors()` also rejects duplicate scope, credential or destination
+entries within a scope, a scope that uses an undeclared credential, a destination
+that lists a credential its scope does not list, and a declared credential that
+no scope uses.
 
 ## Runtime rules
 
@@ -79,8 +80,9 @@ does not list, and a declared credential that no scope uses.
   and `max_response_bytes` to the transport; the transport must enforce the
   timeout, because a library cannot stop a call that is in progress.
 - **Credentials.** `credentials` must match the declared ids exactly. The
-  transport gets a read-only map with only the credentials of the destination
-  being called, checked again on each redirect hop. A destination with no
+  transport gets a read-only map with only the credentials of the most-specific
+  matching destination being called, checked again on each redirect hop. A
+  destination with no
   `credential_ids` gets none. The adapter
   never gets credentials. A URL that contains a credential value is refused
   before the request. An observation that contains a credential value is

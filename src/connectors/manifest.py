@@ -48,7 +48,12 @@ def manifest_errors(manifest):
         if not set(scope["credential_ids"]) <= set(declared):
             errors.append("scope refers to an undeclared credential")
         used.update(scope["credential_ids"])
+        seen_dests = set()
         for dest in scope["destinations"]:
+            dest_key = (dest["host"], dest["path_prefix"].rstrip("/") or "/")
+            if dest_key in seen_dests:
+                errors.append("duplicate destination in scope")
+            seen_dests.add(dest_key)
             if not set(dest.get("credential_ids", [])) <= set(scope["credential_ids"]):
                 errors.append("destination refers to a credential outside its scope")
     if set(declared) - used:

@@ -122,6 +122,7 @@ class ManifestTests(unittest.TestCase):
             "credential value": lambda m: m["credentials"][0].update(value=SECRET),
             "real host": lambda m: m["scopes"][0]["destinations"][0].update(host="api.example.com"),
             "no parse capability": lambda m: m.update(capabilities=["discover", "fetch"]),
+            "non-synthetic product": lambda m: m["scopes"][0].update(product_id="urn:pya:product:real-prod"),
             "non-synthetic source": lambda m: m["scopes"][0].update(source_id="urn:pya:source:gpus-io"),
             "unbounded response": lambda m: m["quotas"].update(max_response_bytes=10**9),
             "missing parser version": lambda m: m.pop("parser_version"),
@@ -152,6 +153,8 @@ class ManifestTests(unittest.TestCase):
                 credential_ids=["fixture_token\n"]),
             "scope credential": lambda m: m["scopes"][0].update(credential_ids=["fixture_token\n"]),
             "token": lambda m: m.update(parser_version="fixture-parser-1\n"),
+            "product id": lambda m: m["scopes"][0].update(
+                product_id=MANIFEST["scopes"][0]["product_id"] + "\n"),
             "synthetic id": lambda m: m.update(connector_id=MANIFEST["connector_id"] + "\n"),
         }
         for name, change in cases.items():
@@ -166,7 +169,13 @@ class ManifestTests(unittest.TestCase):
         undeclared["scopes"][0]["credential_ids"] = ["other_token"]
         duplicate = deepcopy(MANIFEST)
         duplicate["scopes"].append(deepcopy(duplicate["scopes"][0]))
-        for manifest in (undeclared, duplicate):
+        dup_dest = deepcopy(MANIFEST)
+        dup_dest["scopes"][0]["destinations"].append(
+            {"host": "api.example.invalid", "path_prefix": "/v1/models"})
+        dup_slash = deepcopy(MANIFEST)
+        dup_slash["scopes"][0]["destinations"].append(
+            {"host": "api.example.invalid", "path_prefix": "/v1/models/"})
+        for manifest in (undeclared, duplicate, dup_dest, dup_slash):
             self.assertNotEqual(manifest_errors(manifest), [])
 
     def test_loaded_manifest_is_a_private_copy(self):
@@ -453,6 +462,26 @@ class RedirectTests(unittest.TestCase):
         manifest = deepcopy(MANIFEST)
         manifest["scopes"][0]["destinations"][0]["credential_ids"] = ["other_token"]
         self.assertTrue(manifest_errors(manifest))
+
+    def test_most_specific_destination_controls_credentials_on_redirect(self):
+        manifest = deepcopy(MANIFEST)
+        scope = manifest["scopes"][0]
+        scope["destinations"] = [
+            {"host": "api.example.invalid", "path_prefix": "/v1", "credential_ids": ["fixture_token"]},
+            {"host": "api.example.invalid", "path_prefix": "/v1/public"},
+        ]
+        self.assertEqual(manifest_errors(manifest), [])
+        start = "https://api.example.invalid/v1/items"
+        public = "https://api.example.invalid/v1/public/models"
+        responses = {
+            start: FetchResponse(302, location=public),
+            public: FetchResponse(200, page([{"name": "Aurora", "version": "1"}])),
+        }
+        transport = FakeTransport(responses)
+        result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
+        self.assertEqual(result.failures, ())
+        self.assertEqual([dict(r.credentials) for r in transport.requests],
+                         [{"fixture_token": SECRET}, {}])
 
     def test_redirect_chain_is_bounded(self):
         responses = {BASE: FetchResponse(302, location=BASE + "/a"),
