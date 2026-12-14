@@ -175,6 +175,7 @@ class BindingTests(unittest.TestCase):
         case, _ = new_case()
         case = add(case, 1)
         document = decision_document(case, U + "decision:1")
+        self.assertEqual(document["candidate_id"], CANDIDATE)
         self.assertEqual(document["candidate_revision"], 1)
         self.assertEqual(document["evidence_packet_sha256"], PACKET)
         self.assertRegex(document["fields_sha256"], r"^[0-9a-f]{64}$")
@@ -265,6 +266,8 @@ class ConflictTests(unittest.TestCase):
         case = add(case, 3, reviewer=R3, outcome="approve", resolves=(1, 2))
         self.assertEqual(state(case), "rights_review")
         self.assertEqual(len(case.decisions), 3)
+        self.assertEqual(packet_view(case)["superseded_decision_ids"],
+                         [U + "decision:1", U + "decision:2"])
         self.assertFalse(decision_document(case, U + "decision:2")["resolves"])
 
     def test_overruled_approval_stays_overruled_after_unrelated_edit(self):
@@ -277,10 +280,51 @@ class ConflictTests(unittest.TestCase):
         case, _ = revised(case, history, {**DATA, "spec.context_tokens": 4096})
         view = packet_view(case)
         self.assertNotIn(U + "decision:10", view["current_decision_ids"])
+        self.assertEqual(view["superseded_decision_ids"], [U + "decision:10", U + "decision:11"])
+        self.assertEqual(view["stale_decision_ids"], [U + "decision:11", U + "decision:12"])
         self.assertEqual(view["conflicts"]["evidence"], [])
         self.assertEqual(view["state"], "evidence_review")
         self.assertFalse(decision_document(case, U + "decision:10")["valid_for_current_revision"])
         self.assertEqual(ledger_review_trace(case, U + "decision:10"), {"state": "unreviewed"})
+
+    def test_resolution_preserves_decisions_on_untouched_fields(self):
+        case, _ = new_case()
+        case = add(case, 1, reviewer=R1, fields=("spec.context_tokens",))
+        case = add(case, 2, reviewer=R1, fields=("spec.name", "spec.open_weights"))
+        case = add(case, 3, reviewer=R2, outcome="reject", fields=("spec.name",))
+        self.assertEqual(state(case), "needs_resolution")
+        resolved = add(case, 4, reviewer=R3, outcome="approve",
+                       fields=("spec.name", "spec.open_weights"), resolves=(2, 3))
+        view = packet_view(resolved)
+        self.assertEqual(state(resolved), "rights_review")
+        self.assertEqual(view["current_decision_ids"], [U + "decision:1", U + "decision:4"])
+        self.assertEqual(view["superseded_decision_ids"], [U + "decision:2", U + "decision:3"])
+        self.assertEqual(view["stale_decision_ids"], [])
+        self.assertTrue(decision_document(resolved, U + "decision:1")["valid_for_current_revision"])
+        self.assertEqual(ledger_review_trace(resolved, U + "decision:1"),
+                         {"state": "synthetic_review_receipt", "receipt_id": U + "decision:1"})
+
+    def test_decision_receipts_bind_to_distinct_case_identity(self):
+        case_one, _ = new_case()
+        other_id = U + "candidate:two"
+        other_attempt = attempt(1, candidate=other_id)[-1]
+        case_two = open_case(candidate_id=other_id, author=AUTHOR, data=dict(DATA),
+                             evidence_packet_sha256=OTHER_PACKET, gate_attempt=other_attempt)
+        case_one = add(case_one, 1, fields=("spec.name",))
+        case_two = decide(case_two, decision_id=U + "decision:two-1", reviewer=R1,
+                          scope="evidence", outcome="approve", fields=("spec.name",),
+                          candidate_revision=1, evidence_packet_sha256=OTHER_PACKET)
+        doc_one = decision_document(case_one, U + "decision:1")
+        doc_two = decision_document(case_two, U + "decision:two-1")
+        self.assertEqual(doc_one["candidate_id"], CANDIDATE)
+        self.assertEqual(doc_two["candidate_id"], other_id)
+        self.assertNotEqual(doc_one["candidate_id"], doc_two["candidate_id"])
+        schema = json.loads((ROOT / "schemas/review-decision.schema.json").read_text())
+        validator = Draft202012Validator(schema)
+        self.assertEqual(list(validator.iter_errors(doc_one)), [])
+        self.assertEqual(list(validator.iter_errors(doc_two)), [])
+        with self.assertRaises(ReviewError):
+            decision_document(case_two, U + "decision:1")
 
     def test_resolution_must_name_conflicting_current_decisions(self):
         case, _ = new_case()

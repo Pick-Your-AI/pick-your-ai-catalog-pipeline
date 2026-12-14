@@ -41,7 +41,7 @@ A new revision needs a new quarantine attempt with a strictly higher revision. A
 - A new evidence packet invalidates every approval. Restoring earlier field values or an earlier evidence packet requires fresh approval for every decision that lapsed.
 - A **rejection** or **needs-input** decision applies only to its exact revision. Any correction (a new revision) clears it, also when the correction does not change the fields that the decision names. This is intentional: the reviewer must look at the new revision again. Approvals are different: they lapse only when their covered fields or the evidence packet change.
 
-`packet_view` shows the exact field diff against the previous revision, the evidence packet digest, the current and stale decision identities and the open conflicts. `queue` returns one plain row per case (identity, revision, state, stale decision count, open conflict count), ordered by state. These are data structures for a future accessible interface, not the interface.
+`packet_view` shows the exact field diff against the previous revision, the evidence packet digest, the current, stale and superseded decision identities and the open conflicts. `queue` returns one plain row per case (identity, revision, state, stale decision count, open conflict count), ordered by state. These are data structures for a future accessible interface, not the interface.
 
 ## Fit with the synthetic provenance ledger
 

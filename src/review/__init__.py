@@ -329,6 +329,7 @@ def packet_view(case):
             continue
         diff.append({"path": path, "before": before.get(path), "after": after.get(path),
                      "change": change})
+    resolved = {ref for d in case.decisions for ref in d.resolves}
     current = _current(case)
     return {
         "synthetic": True,
@@ -341,6 +342,9 @@ def packet_view(case):
         "diff": diff if case.previous_data else [],
         "current_decision_ids": sorted(d.decision_id for d in current),
         "stale_decision_ids": sorted(d.decision_id for d in case.decisions if not _valid(case, d)),
+        "superseded_decision_ids": sorted(
+            d.decision_id for d in case.decisions if d.decision_id in resolved
+        ),
         "conflicts": {scope: [list(pair) for pair in _conflicts(current, scope)] for scope in SCOPES},
     }
 
