@@ -174,6 +174,8 @@ class ReleaseHistory:
             raise LifecycleError("state must be faulty, withdrawn or legally_restricted")
         if type(reason) is not str or not 8 <= len(reason) <= 500:
             raise LifecycleError("expected a short reason")
+        if type(ledger) is not WithdrawalLedger:
+            raise LifecycleError("explicit withdrawal ledger is required")
         record = self._releases.get(release_id)
         if record is None:
             raise LifecycleError("unknown release")
@@ -195,11 +197,16 @@ class ReleaseHistory:
             if was_current:
                 del self._current[record["channel"]]
             record["state"] = state
+        affected = [record["channel"]]
         if state in ("withdrawn", "legally_restricted"):
             ledger.add(fields, state)
+            affected = sorted({
+                record["channel"],
+                *(r["channel"] for r in self._releases.values() if r["field_ids"] & fields),
+            })
         return self._log(
             "marked", release_id=release_id, state=state, reason=reason, field_level=field_level,
-            affected_channels=[record["channel"]], was_current=was_current,
+            affected_channels=affected, was_current=was_current,
             channel_cleared=was_current and not field_level,
             withdrawn_fields=len(fields) if state != "faulty" else 0,
             consumer_acknowledgement={"duty": _ACK[state], "status": "pending", "acknowledged_by": []})
@@ -257,6 +264,6 @@ def servable_fields(path: str, release: Mapping, ledger: WithdrawalLedger) -> fr
     """
     if path not in SERVING_PATHS:
         raise LifecycleError("unknown serving path")
-    if release["state"] in _STICKY:
+    if release["state"] not in ("current", "superseded"):
         return frozenset()
     return frozenset(f for f in release["field_ids"] if not ledger.withdrawn(f))

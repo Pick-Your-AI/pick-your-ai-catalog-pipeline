@@ -263,6 +263,46 @@ class WithdrawnFieldTests(unittest.TestCase):
         with self.assertRaises(LifecycleError):
             servable_fields("mirror", history.release(rid(1)), ledger)
 
+    def test_shared_field_withdrawal_audits_every_affected_channel_and_excludes_unaffected(self):
+        ch_shared = "urn:pya:synthetic:channel:shared"
+        ch_other = "urn:pya:synthetic:channel:unaffected"
+        history, ledger = ReleaseHistory(), WithdrawalLedger()
+        history.promote(rid(1), CH, 1, digest(1), [fid(1), fid(2)], ledger)
+        history.promote(rid(2), ch_shared, 1, digest(2), [fid(1), fid(3)], ledger)
+        history.promote(rid(3), ch_shared, 2, digest(3), [fid(3)], ledger)
+        history.promote(rid(4), ch_other, 1, digest(4), [fid(4)], ledger)
+
+        entry = history.mark(rid(1), "legally_restricted", "Rights holder objection", ledger, field_ids=[fid(1)])
+        self.assertEqual(entry["affected_channels"], sorted([CH, ch_shared]))
+        self.assertNotIn(ch_other, entry["affected_channels"])
+        self.assertEqual(servable_fields("current", history.release(rid(1)), ledger), frozenset({fid(2)}))
+        self.assertEqual(servable_fields("current", history.release(rid(4)), ledger), frozenset({fid(4)}))
+
+    def test_whole_release_withdrawal_and_faulty_audit_affected_channels(self):
+        ch_shared = "urn:pya:synthetic:channel:shared"
+        ch_other = "urn:pya:synthetic:channel:unaffected"
+        history, ledger = ReleaseHistory(), WithdrawalLedger()
+        history.promote(rid(1), CH, 1, digest(1), [fid(1), fid(2)], ledger)
+        history.promote(rid(2), ch_shared, 1, digest(2), [fid(2), fid(3)], ledger)
+        history.promote(rid(3), ch_other, 1, digest(3), [fid(4)], ledger)
+
+        faulty_entry = history.mark(rid(1), "faulty", "Corrupted publication found", ledger)
+        self.assertEqual(faulty_entry["affected_channels"], [CH])
+
+        withdrawn_entry = history.mark(rid(1), "withdrawn", "Source terms changed", ledger)
+        self.assertEqual(withdrawn_entry["affected_channels"], sorted([CH, ch_shared]))
+        self.assertEqual(servable_fields("current", history.release(rid(2)), ledger), frozenset({fid(3)}))
+        self.assertEqual(servable_fields("current", history.release(rid(3)), ledger), frozenset({fid(4)}))
+
+    def test_invalid_ledger_fails_before_mutating_and_unknown_state_serves_nothing(self):
+        history, ledger = build(1)
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(1), "withdrawn", "Source terms changed", None)
+        self.assertEqual(history.current(CH), rid(1))
+        self.assertEqual(history.release(rid(1))["state"], "current")
+        self.assertEqual(servable_fields("current", {**history.release(rid(1)), "state": "draft"}, ledger),
+                         frozenset())
+
 
 if __name__ == "__main__":
     unittest.main()
