@@ -303,6 +303,40 @@ class WithdrawnFieldTests(unittest.TestCase):
         self.assertEqual(servable_fields("current", {**history.release(rid(1)), "state": "draft"}, ledger),
                          frozenset())
 
+    def test_successive_field_withdrawals_audit_field_ids_and_per_channel_ack_scope(self):
+        ch_b = "urn:pya:synthetic:channel:partner-b"
+        ch_c = "urn:pya:synthetic:channel:partner-c"
+        history, ledger = ReleaseHistory(), WithdrawalLedger()
+        history.promote(rid(1), CH, 1, digest(1), [fid(1), fid(2), fid(3)], ledger)
+        history.promote(rid(2), ch_b, 1, digest(2), [fid(1), fid(4)], ledger)
+        history.promote(rid(3), ch_c, 1, digest(3), [fid(2), fid(5)], ledger)
+
+        first = history.mark(rid(1), "withdrawn", "First field withdrawn", ledger, field_ids=[fid(1)])
+        second = history.mark(rid(1), "legally_restricted", "Second field restricted", ledger, field_ids=[fid(2)])
+
+        # Mutate returned copies to confirm audit isolation extends to the new fields.
+        first["withdrawn_field_ids"].append(fid(99))
+        first["field_affected_channels"][fid(1)].append(ch_c)
+        first["channel_acknowledgements"][CH]["status"] = "acknowledged"
+
+        marked_events = [e for e in history.audit() if e["action"] == "marked"]
+        self.assertEqual(len(marked_events), 2)
+
+        ev1, ev2 = marked_events
+        self.assertEqual(ev1["withdrawn_field_ids"], [fid(1)])
+        self.assertEqual(ev1["field_affected_channels"], {fid(1): sorted([CH, ch_b])})
+        self.assertEqual(ev1["channel_acknowledgements"], {
+            CH: {"duty": "required", "status": "pending", "acknowledged_by": [], "field_ids": [fid(1)]},
+            ch_b: {"duty": "required", "status": "pending", "acknowledged_by": [], "field_ids": [fid(1)]},
+        })
+
+        self.assertEqual(ev2["withdrawn_field_ids"], [fid(2)])
+        self.assertEqual(ev2["field_affected_channels"], {fid(2): sorted([CH, ch_c])})
+        self.assertEqual(ev2["channel_acknowledgements"], {
+            CH: {"duty": "required", "status": "pending", "acknowledged_by": [], "field_ids": [fid(2)]},
+            ch_c: {"duty": "required", "status": "pending", "acknowledged_by": [], "field_ids": [fid(2)]},
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

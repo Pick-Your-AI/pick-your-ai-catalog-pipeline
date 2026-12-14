@@ -198,18 +198,46 @@ class ReleaseHistory:
                 del self._current[record["channel"]]
             record["state"] = state
         affected = [record["channel"]]
+        withdrawn_field_ids: list[str] = []
+        field_affected_channels: dict[str, list[str]] = {}
+        channel_fields: dict[str, list[str]] = {record["channel"]: []}
         if state in ("withdrawn", "legally_restricted"):
             ledger.add(fields, state)
-            affected = sorted({
-                record["channel"],
-                *(r["channel"] for r in self._releases.values() if r["field_ids"] & fields),
-            })
+            withdrawn_field_ids = sorted(fields)
+            channels_for = {
+                field: {record["channel"]}
+                for field in withdrawn_field_ids
+            }
+            for r in self._releases.values():
+                for field in r["field_ids"] & fields:
+                    channels_for[field].add(r["channel"])
+            field_affected_channels = {
+                field: sorted(channels_for[field])
+                for field in withdrawn_field_ids
+            }
+            affected = sorted({ch for chs in field_affected_channels.values() for ch in chs})
+            channel_fields = {
+                ch: [field for field in withdrawn_field_ids if ch in field_affected_channels[field]]
+                for ch in affected
+            }
+        channel_acknowledgements = {
+            ch: {
+                "duty": _ACK[state],
+                "status": "pending",
+                "acknowledged_by": [],
+                "field_ids": channel_fields[ch],
+            }
+            for ch in affected
+        }
         return self._log(
             "marked", release_id=release_id, state=state, reason=reason, field_level=field_level,
             affected_channels=affected, was_current=was_current,
             channel_cleared=was_current and not field_level,
-            withdrawn_fields=len(fields) if state != "faulty" else 0,
-            consumer_acknowledgement={"duty": _ACK[state], "status": "pending", "acknowledged_by": []})
+            withdrawn_fields=len(withdrawn_field_ids),
+            withdrawn_field_ids=withdrawn_field_ids,
+            field_affected_channels=field_affected_channels,
+            consumer_acknowledgement={"duty": _ACK[state], "status": "pending", "acknowledged_by": []},
+            channel_acknowledgements=channel_acknowledgements)
 
     def rollback(self, channel: str, gates: Gates, ledger: WithdrawalLedger) -> dict:
         """Select the newest older release that is eligible now.

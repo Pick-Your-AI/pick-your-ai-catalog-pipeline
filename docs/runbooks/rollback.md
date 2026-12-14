@@ -20,7 +20,7 @@ Payload and audit metadata have separate rules. No retention period is chosen he
    - To withdraw only some fields, give `field_ids` with `withdrawn` or `legally_restricted`. Only those fields go to the withdrawal ledger. The release keeps its state, the channel keeps its current release, and the surviving fields continue to be served via filtered reads (`servable_fields`). However, the same ledger entry disqualifies every older snapshot containing any withdrawn field during step 2 `rollback` selection. A field subset cannot be marked `faulty`. Do not run `rollback` after a field-level withdrawal while the channel still has a current release.
 2. Run `rollback` for the channel. Unlike filtered serving reads, `rollback` performs whole-snapshot selection over older releases, newest first. Each candidate snapshot must be `superseded`, contain no withdrawn field (even from an earlier field-level withdrawal), pass the integrity check and pass a rights check made now. The newest release that passes becomes current.
 3. If none passes, the channel stays empty. It never keeps a bad release.
-4. Read the audit entry. It lists affected channels and a consumer acknowledgement duty with status `pending`. The draft never records an acknowledgement.
+4. Read the audit entry. It lists affected channels, withdrawn field IDs with per-field channel associations, and a consumer acknowledgement duty (including per-channel acknowledgement scope) with status `pending`. The draft never records an acknowledgement.
 
 ## Rules
 
