@@ -221,6 +221,9 @@ class AdmissionTests(unittest.TestCase):
         for good_url in (
             "https://example.invalid/synthetic/fictional-lab",
             "https://example.invalid:8443/synthetic/model?v=1#frag",
+            "https://example.invalid/synthetic/%7Euser/model%20card?q=1%2B2#sec%3A1",
+            "https://[::1]:8443/synthetic/ipv6",
+            "urn:pya:synthetic:source:1",
         ):
             with self.subTest(good_url=good_url):
                 report = self.run_case(self.mutated(lambda r, u=good_url: r["claims"][0]["sources"][0].update(url=u)))
@@ -231,6 +234,16 @@ class AdmissionTests(unittest.TestCase):
             "https://",
             "https://example.invalid/has space",
             "https://example.invalid:badport/path",
+            "https://example.invalid:99999/path",
+            "https://example.invalid/bad%ZZescape",
+            "https://example.invalid/truncated%2",
+            "https://example.invalid/trailing%",
+            "https://example.invalid/path?q=%2G",
+            "https://example.invalid/path#frag%2",
+            "https://user%ZZ@example.invalid/path",
+            "https://bad%ZZhost.invalid/path",
+            "https://[not-ipv6]/path",
+            "https://example.invalid/a#b#c",
         ):
             with self.subTest(bad_url=bad_url):
                 report = self.run_case(self.mutated(lambda r, u=bad_url: r["claims"][0]["sources"][0].update(url=u)))

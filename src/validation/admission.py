@@ -10,11 +10,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
+import ipaddress
 import json
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -27,28 +27,107 @@ MAX_BYTES = 262_144
 GATES = ("schema", "semantic", "evidence", "rights", "acceptance")
 _ROOT = Path(__file__).resolve().parents[2]
 _UTC_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
-_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*\Z")
-_URI_FORBIDDEN = re.compile(r'[\x00-\x20\x7f-\x9f<>"{}|\\^`]')
+_URI_PCT = r"%[0-9A-Fa-f]{2}"
+_URI_UNRESERVED = r"[A-Za-z0-9._~-]"
+_URI_SUB_DELIMS = r"[!$&'()*+,;=]"
+_URI_PCHAR = rf"(?:{_URI_UNRESERVED}|{_URI_PCT}|{_URI_SUB_DELIMS}|[:@])"
+_URI_SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*):(.*)\Z", re.DOTALL | re.ASCII)
+_URI_USERINFO = re.compile(rf"(?:{_URI_UNRESERVED}|{_URI_PCT}|{_URI_SUB_DELIMS}|:)*\Z", re.ASCII)
+_URI_REG_NAME = re.compile(rf"(?:{_URI_UNRESERVED}|{_URI_PCT}|{_URI_SUB_DELIMS})*\Z", re.ASCII)
+_URI_IPV_FUTURE = re.compile(rf"v[0-9A-Fa-f]+\.(?:{_URI_UNRESERVED}|{_URI_SUB_DELIMS}|:)+\Z", re.ASCII)
+_URI_IPV6_CHARS = re.compile(r"[0-9A-Fa-f:.]+\Z", re.ASCII)
+_URI_PORT = re.compile(r"[0-9]*\Z", re.ASCII)
+_URI_PATH_ABEMPTY = re.compile(rf"(?:/{_URI_PCHAR}*)*\Z", re.ASCII)
+_URI_HIER_NO_AUTH = re.compile(
+    rf"(?:/(?:{_URI_PCHAR}+(?:/{_URI_PCHAR}*)*)?|{_URI_PCHAR}+(?:/{_URI_PCHAR}*)*)?\Z",
+    re.ASCII,
+)
+_URI_QUERY_OR_FRAGMENT = re.compile(rf"(?:{_URI_PCHAR}|[/?])*\Z", re.ASCII)
 _FORMAT_CHECKER = FormatChecker()
+
+
+def _valid_authority(authority: str) -> tuple[bool, str, str | None]:
+    """Validate RFC 3986 authority and return (ok, host, port)."""
+    if "@" in authority:
+        userinfo, hostport = authority.split("@", 1)
+        if _URI_USERINFO.fullmatch(userinfo) is None:
+            return False, "", None
+    else:
+        hostport = authority
+
+    if hostport.startswith("["):
+        end = hostport.find("]")
+        if end < 0:
+            return False, "", None
+        literal, tail = hostport[1:end], hostport[end + 1 :]
+        if tail:
+            if not tail.startswith(":") or _URI_PORT.fullmatch(tail[1:]) is None:
+                return False, "", None
+            port: str | None = tail[1:]
+        else:
+            port = None
+        if _URI_IPV_FUTURE.fullmatch(literal) is None:
+            if _URI_IPV6_CHARS.fullmatch(literal) is None:
+                return False, "", None
+            try:
+                ipaddress.IPv6Address(literal)
+            except ValueError:
+                return False, "", None
+        return True, hostport[: end + 1], port
+
+    if ":" in hostport:
+        host, port = hostport.split(":", 1)
+        if _URI_PORT.fullmatch(port) is None:
+            return False, "", None
+    else:
+        host, port = hostport, None
+    if _URI_REG_NAME.fullmatch(host) is None:
+        return False, "", None
+    return True, host, port
 
 
 @_FORMAT_CHECKER.checks("uri")
 def _valid_uri(value: Any) -> bool:
-    if type(value) is not str or not value or _URI_FORBIDDEN.search(value) is not None:
+    """Validate full RFC 3986 URI syntax, including percent-encoding and IP literals."""
+    if type(value) is not str or not value or not value.isascii():
         return False
-    try:
-        parsed = urlsplit(value)
-    except ValueError:
+    match = _URI_SCHEME.fullmatch(value)
+    if match is None:
         return False
-    if not parsed.scheme or _URI_SCHEME.fullmatch(parsed.scheme) is None:
-        return False
-    if parsed.scheme.lower() in ("http", "https"):
-        try:
-            _ = parsed.port
-        except ValueError:
+    scheme, remainder = match.groups()
+    if "#" in remainder:
+        remainder, fragment = remainder.split("#", 1)
+        if _URI_QUERY_OR_FRAGMENT.fullmatch(fragment) is None:
             return False
-        return bool(parsed.netloc and parsed.hostname)
-    return bool(parsed.netloc or parsed.path)
+    if "?" in remainder:
+        hier_part, query = remainder.split("?", 1)
+        if _URI_QUERY_OR_FRAGMENT.fullmatch(query) is None:
+            return False
+    else:
+        hier_part = remainder
+
+    has_authority = hier_part.startswith("//")
+    host = ""
+    port: str | None = None
+    if has_authority:
+        auth_and_path = hier_part[2:]
+        if "/" in auth_and_path:
+            authority, rest_path = auth_and_path.split("/", 1)
+            path = "/" + rest_path
+        else:
+            authority, path = auth_and_path, ""
+        ok, host, port = _valid_authority(authority)
+        if not ok or _URI_PATH_ABEMPTY.fullmatch(path) is None:
+            return False
+    elif _URI_HIER_NO_AUTH.fullmatch(hier_part) is None:
+        return False
+
+    if scheme.lower() in ("http", "https"):
+        if not has_authority or not host:
+            return False
+        if port and int(port) > 65535:
+            return False
+    return True
 
 
 def _record_validator() -> Draft202012Validator:
