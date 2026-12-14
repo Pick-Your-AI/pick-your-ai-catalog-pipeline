@@ -175,7 +175,11 @@ class ManifestTests(unittest.TestCase):
         dup_slash = deepcopy(MANIFEST)
         dup_slash["scopes"][0]["destinations"].append(
             {"host": "api.example.invalid", "path_prefix": "/v1/models/"})
-        for manifest in (undeclared, duplicate, dup_dest, dup_slash):
+        empty_seg = deepcopy(MANIFEST)
+        empty_seg["scopes"][0]["destinations"][0]["path_prefix"] = "/v1//models"
+        dot_seg = deepcopy(MANIFEST)
+        dot_seg["scopes"][0]["destinations"][0]["path_prefix"] = "/v1/../models"
+        for manifest in (undeclared, duplicate, dup_dest, dup_slash, empty_seg, dot_seg):
             self.assertNotEqual(manifest_errors(manifest), [])
 
     def test_loaded_manifest_is_a_private_copy(self):
@@ -478,6 +482,48 @@ class RedirectTests(unittest.TestCase):
             public: FetchResponse(200, page([{"name": "Aurora", "version": "1"}])),
         }
         transport = FakeTransport(responses)
+        result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
+        self.assertEqual(result.failures, ())
+        self.assertEqual([dict(r.credentials) for r in transport.requests],
+                         [{"fixture_token": SECRET}, {}])
+
+    def test_specific_destination_matching_handles_encoding_double_slash_and_trailing_slash(self):
+        manifest = deepcopy(MANIFEST)
+        scope = manifest["scopes"][0]
+        scope["destinations"] = [
+            {"host": "api.example.invalid", "path_prefix": "/v1", "credential_ids": ["fixture_token"]},
+            {"host": "api.example.invalid", "path_prefix": "/v1/public/"},
+        ]
+        self.assertEqual(manifest_errors(manifest), [])
+        start = "https://api.example.invalid/v1/items"
+
+        # 1. Percent-encoded path matching narrower prefix drops credentials.
+        encoded_public = "https://api.example.invalid/v1/%70ublic/models"
+        transport = FakeTransport({
+            start: FetchResponse(302, location=encoded_public),
+            encoded_public: FetchResponse(200, page([{"name": "Aurora", "version": "1"}])),
+        })
+        result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
+        self.assertEqual(result.failures, ())
+        self.assertEqual([dict(r.credentials) for r in transport.requests],
+                         [{"fixture_token": SECRET}, {}])
+
+        # 2. Empty interior slash segment is rejected rather than falling back to /v1.
+        double_slash = "https://api.example.invalid/v1//public/models"
+        transport = FakeTransport({
+            start: FetchResponse(302, location=double_slash),
+            double_slash: FetchResponse(200, page([{"name": "Aurora", "version": "1"}])),
+        })
+        result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
+        self.assertEqual(codes(result), ["destination_not_allowlisted"])
+        self.assertEqual(len(transport.requests), 1)
+
+        # 3. Trailing-slash narrower prefix (/v1/public/) matches exact /v1/public without credentials.
+        exact_public = "https://api.example.invalid/v1/public"
+        transport = FakeTransport({
+            start: FetchResponse(302, location=exact_public),
+            exact_public: FetchResponse(200, page([{"name": "Aurora", "version": "1"}])),
+        })
         result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
         self.assertEqual(result.failures, ())
         self.assertEqual([dict(r.credentials) for r in transport.requests],

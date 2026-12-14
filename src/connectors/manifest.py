@@ -50,7 +50,10 @@ def manifest_errors(manifest):
         used.update(scope["credential_ids"])
         seen_dests = set()
         for dest in scope["destinations"]:
-            dest_key = (dest["host"], dest["path_prefix"].rstrip("/") or "/")
+            prefix = dest["path_prefix"]
+            if "//" in prefix or any(seg in (".", "..") for seg in prefix.split("/")):
+                errors.append("destination path_prefix contains empty or dot segment")
+            dest_key = (dest["host"], prefix.rstrip("/") or "/")
             if dest_key in seen_dests:
                 errors.append("duplicate destination in scope")
             seen_dests.add(dest_key)

@@ -243,24 +243,29 @@ class _Run:
             return None
         if (parts.scheme != "https" or parts.username is not None or parts.password is not None
                 or port is not None or parts.fragment or parts.geturl() != url
+                or "//" in parts.path
                 or _PATH_CHARS.fullmatch(parts.path) is None
                 or _QUERY_CHARS.fullmatch(parts.query) is None):
             return None
+        decoded_segments = []
         for segment in parts.path.split("/"):
             decoded = unquote(segment)
             if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
                 return None
+            decoded_segments.append(decoded)
+        decoded_path = "/".join(decoded_segments)
         host = parts.netloc
         best = None
         best_len = -1
         for dest in scope["destinations"]:
-            prefix = dest["path_prefix"]
-            if host == dest["host"] and (parts.path == prefix or parts.path.startswith(
-                    prefix if prefix.endswith("/") else prefix + "/")):
-                norm_len = len(prefix.rstrip("/") or "/")
-                if norm_len > best_len:
+            norm = dest["path_prefix"].rstrip("/") or "/"
+            matched = decoded_path.startswith("/") if norm == "/" else (
+                decoded_path == norm or decoded_path.startswith(norm + "/")
+            )
+            if host == dest["host"] and matched:
+                if len(norm) > best_len:
                     best = dest
-                    best_len = norm_len
+                    best_len = len(norm)
         return best
 
     def _rights(self, scope, as_of):
