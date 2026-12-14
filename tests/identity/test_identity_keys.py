@@ -132,7 +132,8 @@ class NoCollapseTests(unittest.TestCase):
 class PinnedReleaseTests(unittest.TestCase):
     def test_floating_and_range_versions_are_rejected(self):
         for version in ["latest", "LATEST", "Stable", "current", "main", "head", "nightly", "*",
-                        "^1", "~1.2", ">=1.0", "1.x", "1.*", "1.0||2.0", "1.0,2.0", "=1.0"]:
+                        "^1", "~1.2", ">=1.0", "1.x", "1.*", "1.0||2.0", "1.0,2.0", "=1.0",
+                        "1.0-stable", "v2-current", "2026-default", "v2-nightly"]:
             with self.subTest(version=version):
                 self.assertEqual(validate_identity(release(version)), ["unpinned_version"])
 
@@ -161,10 +162,16 @@ class PinnedReleaseTests(unittest.TestCase):
     def test_floating_provider_route_is_rejected(self):
         records = registry()
         offering = copy.deepcopy(by_id(records, U + "provider_offering:cloud-orbit-2-eu"))
-        for route in ["orbit-latest", "orbit:latest", "orbit@latest", "latest"]:
+        for route in ["orbit-latest", "orbit:latest", "orbit@latest", "latest",
+                      "orbit-stable", "orbit-current", "orbit-default", "orbit-nightly",
+                      "orbit:stable", "orbit@nightly", "orbit/current"]:
             with self.subTest(route=route):
                 offering["identity_key"]["route"] = route
                 self.assertEqual(validate_identity(offering), ["floating_route"])
+        for pinned_route in ["orbit-2-0-0", "orbit-v2-2026-06-01", "us-east-pinned-r1"]:
+            with self.subTest(pinned_route=pinned_route):
+                offering["identity_key"]["route"] = pinned_route
+                self.assertEqual(validate_identity(offering), [])
 
 
 class LabelAndHistoryTests(unittest.TestCase):
@@ -210,6 +217,33 @@ class LabelAndHistoryTests(unittest.TestCase):
         self.assertEqual(target["id"], reference["target_id"])
         self.assertEqual(target["lifecycle"]["state"], "retired")
         self.assertNotEqual(target["labels"]["display_name"], reference["label_at_recording"])
+
+    def test_alias_change_does_not_rewrite_historical_artifact_reference(self):
+        data = load()
+        artifact_ref = next(
+            ref for ref in data["historical_references"]
+            if ref["target_id"].startswith(U + "model_artifact:")
+        )
+        before_artifact = resolve(data["identities"], artifact_ref["target_id"])
+        before_key = canonical_key(before_artifact["entity_kind"], before_artifact["identity_key"])
+        renames = {
+            U + "model_family:alpha-orbit": "Orbit Family Renamed",
+            U + "model_release:alpha-orbit-2": "Orbit Two Renamed",
+            artifact_ref["target_id"]: "Orbit 2 renamed checkpoint",
+        }
+        renamed = [relabel(r, renames[r["id"]]) if r["id"] in renames else r
+                   for r in data["identities"]]
+        self.assertEqual(check_registry(renamed), [])
+        resolved = resolve(renamed, artifact_ref["target_id"])
+        self.assertEqual(resolved["id"], artifact_ref["target_id"])
+        self.assertEqual(resolved["identity_key"], before_artifact["identity_key"])
+        self.assertEqual(canonical_key(resolved["entity_kind"], resolved["identity_key"]), before_key)
+        self.assertNotEqual(resolved["labels"]["display_name"], artifact_ref["label_at_recording"])
+        self.assertIn(artifact_ref["label_at_recording"], resolved["labels"]["aliases"])
+        self.assertEqual(
+            candidates_for_label(renamed, artifact_ref["label_at_recording"]),
+            [artifact_ref["target_id"]],
+        )
 
     def test_labels_never_resolve_as_ids(self):
         with self.assertRaises(IdentityError):

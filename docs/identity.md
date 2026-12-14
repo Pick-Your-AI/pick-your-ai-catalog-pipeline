@@ -58,12 +58,16 @@ identity only. It does not grant any reuse right.
 ## Rules
 
 - Exact release kinds (`model_release`, `dataset_release`, and the paper
-  `revision`) need a pinned version. The module rejects floating tags such as
-  `latest`, `stable`, `current`, `main` or `nightly`, version ranges such as
-  `^1`, `~1.2`, `>=1.0` or `1.x`, and values with spaces. This list is a
-  conservative draft, not a complete list of floating names.
-- A provider route that can move to another release (for example
-  `name-latest`) is rejected as an offering key.
+  `revision`) need a pinned version, and `provider_offering` needs a pinned
+  `route`. The module rejects floating tags (`latest`, `stable`, `current`,
+  `default`, `main`, `master`, `head`, `nightly`, `newest`, `next`, `edge`,
+  `any`, `x`, `*`), suffixes combining `-`, `:`, `@`, or `/` with any of those
+  tags (for example `orbit-latest`, `orbit-stable`, `orbit-current`,
+  `orbit-default`, `orbit-nightly`, `orbit:stable`, `orbit@nightly`), `.x`
+  wildcards, version ranges (`^1`, `~1.2`, `>=1.0`, `1.x`), and values with
+  spaces. Genuinely pinned tokens such as `1.0.0`, `v2`, `1.0.0-rc.1`,
+  `2026-06-01`, and `orbit-2-0-0` are accepted. This list is a conservative
+  draft, not an exhaustive registry of movable provider labels.
 - Values are checked, not cleaned. The module does not trim, case-fold or
   Unicode-normalize a value, because that can change meaning. A value with
   outer spaces, control characters or a non-NFC form is rejected.

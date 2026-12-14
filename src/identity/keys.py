@@ -32,11 +32,16 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _REGION = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,127}\Z")
 _RANGE_CHARS = frozenset("*^~<>|=,")
-_FLOATING_TAGS = frozenset({
+_FLOATING_WORDS = (
     "latest", "stable", "current", "default", "main", "master", "head",
-    "nightly", "newest", "next", "edge", "any", "x", "*",
-})
-_FLOATING_SUFFIXES = ("-latest", ":latest", "@latest", "/latest", ".x", "-x")
+    "nightly", "newest", "next", "edge", "any",
+)
+_FLOATING_TAGS = frozenset((*_FLOATING_WORDS, "x", "*"))
+_FLOATING_SUFFIXES = tuple(
+    f"{sep}{tag}"
+    for tag in (*_FLOATING_WORDS, "x")
+    for sep in ("-", ":", "@", "/")
+) + (".x",)
 
 # Component types: "text", "pinned", "route", "region", "sha256", or the
 # entity kind that a reference component must point to.

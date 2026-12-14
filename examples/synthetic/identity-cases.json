@@ -400,6 +400,11 @@
       "reference_id": "urn:pya:synthetic:reference:saved-build-pin-1",
       "target_id": "urn:pya:synthetic:model_release:alpha-orbit-1",
       "label_at_recording": "Orbit One"
+    },
+    {
+      "reference_id": "urn:pya:synthetic:reference:saved-artifact-pin-1",
+      "target_id": "urn:pya:synthetic:model_artifact:alpha-orbit-2-weights",
+      "label_at_recording": "Orbit 2 synthetic checkpoint"
     }
   ],
   "rejected_cases": [
