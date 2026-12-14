@@ -57,6 +57,25 @@ class HandlingTests(unittest.TestCase):
         self.assertEqual(handling(second[1]), "retryable")
         self.assertEqual(len(second), 2)
 
+    def test_prior_policy_exclusion_is_preserved_in_history_across_reentries(self):
+        first = self.one(("policy",))
+        still_denied = self.one(("schema", "policy"), revision=2, history=first)
+        later_schema_only = self.one(("schema",), revision=2, history=first)
+        later_all_pass = self.one((), revision=3, history=later_schema_only)
+
+        # Single-attempt serialization describes that attempt's proposed class only.
+        self.assertEqual(as_document(still_denied[1])["handling"], "excluded_until_policy_change")
+        self.assertEqual(as_document(later_schema_only[1])["handling"], "retryable")
+        self.assertEqual(as_document(later_all_pass[2])["handling"], "reviewable")
+        self.assertEqual(as_document(later_all_pass[2])["state"], "needs_independent_review")
+
+        # Retained history preserves the earlier policy exclusion without overwriting it.
+        self.assertIs(later_schema_only[0], first[0])
+        self.assertIs(later_all_pass[0], first[0])
+        self.assertEqual(as_document(later_all_pass[0])["handling"], "excluded_until_policy_change")
+        self.assertEqual(as_document(later_all_pass[0])["causes"], ["policy_denied"])
+        self.assertTrue(any("policy_denied" in entry.causes for entry in later_all_pass[:-1]))
+
     def test_mixed_batch_classes_are_independent(self):
         items = (
             ("urn:pya:synthetic:candidate:a", 1, (), checks(1, ("policy",))),
