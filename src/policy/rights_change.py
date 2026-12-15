@@ -126,16 +126,20 @@ def may_publish(item: Mapping[str, Any], ledger: RightsLedger, at: str) -> bool:
 
 def rollback_targets(snapshots: Iterable[Mapping[str, Any]], ledger: RightsLedger, at: str) -> list[str]:
     """Prior snapshots that a rollback may still select, newest first."""
-    _parse_utc(at)
+    cutoff = _parse_utc(at)
     if not isinstance(snapshots, Iterable) or isinstance(snapshots, (str, bytes, Mapping)):
         raise RightsChangeError("snapshots must be an iterable")
     items = list(snapshots)
+    seen_ids: set[str] = set()
     for snap in items:
         if (not isinstance(snap, Mapping) or type(snap.get("id")) is not str
                 or _URN.fullmatch(snap["id"]) is None):
             raise RightsChangeError("malformed snapshot")
+        if snap["id"] in seen_ids:
+            raise RightsChangeError("duplicate snapshot id")
+        seen_ids.add(snap["id"])
         _parse_utc(snap.get("released_at"))
-    ok = [s for s in items if may_publish(s, ledger, at)]
+    ok = [s for s in items if _parse_utc(s["released_at"]) <= cutoff and may_publish(s, ledger, at)]
     return [s["id"] for s in sorted(ok, key=lambda s: _parse_utc(s["released_at"]), reverse=True)]
 
 

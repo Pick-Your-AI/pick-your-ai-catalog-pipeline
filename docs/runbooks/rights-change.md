@@ -38,8 +38,10 @@ model these steps offline:
   supported. It needs a new reviewed decision by an independent human.
 - No signing, pointer or mirror behavior exists. Real pointer invalidation
   depends on D-012 (pointer and mirror) and D-011 (signing custody), both
-  awaiting decision. Release and rollback artifacts (CP-03.03, CP-10.03) are
-  not built yet; the inventory is a synthetic stand-in.
+  awaiting decision. For CP-03.03
+  ([PR #166](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/166)),
+  the synthetic inventory stand-in is to be replaced by its projection once
+  `#166` lands; CP-10.03 is not built yet.
 - Real impact depends on the source-use registry (CP-03.01). Decision IDs here
   are opaque synthetic URNs.
 - Local checks do not prove live source terms or consumer behavior.

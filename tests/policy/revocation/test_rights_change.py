@@ -149,6 +149,28 @@ class RightsChangeTests(unittest.TestCase):
             with self.assertRaises(RightsChangeError):
                 rollback_targets([bad_snap], ledger, "2026-11-20T00:00:00Z")
 
+    def test_rollback_targets_rejects_duplicate_snapshot_ids(self):
+        ledger = RightsLedger()
+        dup = [
+            {"id": "urn:pya:synthetic:snapshot:1", "decision_ids": [D2], "released_at": "2026-11-01T00:00:00Z"},
+            {"id": "urn:pya:synthetic:snapshot:1", "decision_ids": [D2], "released_at": "2026-11-02T00:00:00Z"},
+        ]
+        with self.assertRaises(RightsChangeError) as ctx:
+            rollback_targets(dup, ledger, "2026-11-20T00:00:00Z")
+        self.assertEqual(str(ctx.exception), "duplicate snapshot id")
+
+    def test_rollback_targets_excludes_future_snapshots_and_includes_boundary(self):
+        ledger = RightsLedger()
+        snapshots = [
+            {"id": "urn:pya:synthetic:snapshot:past", "decision_ids": [D2], "released_at": "2026-11-10T00:00:00Z"},
+            {"id": "urn:pya:synthetic:snapshot:boundary", "decision_ids": [D2], "released_at": "2026-11-20T00:00:00Z"},
+            {"id": "urn:pya:synthetic:snapshot:future", "decision_ids": [D2], "released_at": "2026-11-20T00:00:01Z"},
+        ]
+        self.assertEqual(
+            rollback_targets(snapshots, ledger, "2026-11-20T00:00:00Z"),
+            ["urn:pya:synthetic:snapshot:boundary", "urn:pya:synthetic:snapshot:past"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
