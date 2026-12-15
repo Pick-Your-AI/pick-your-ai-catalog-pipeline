@@ -102,6 +102,17 @@ class DeriveTests(unittest.TestCase):
         energy = [c for c in estimate["components"] if c["component"] == "energy"][0]
         self.assertEqual((energy["low"], energy["high"]), ("0", "0.000000000001"))
 
+    def test_rounding_widens_outward_on_the_low_side(self):
+        # 0.1234567890129 rounds to nearest as ...9013, so the outward floor
+        # ...9012 proves the low side rounds down, not to nearest.
+        spec = request(excluded=("energy", "amortization", "labor"))
+        spec["scenario"]["horizon_hours"] = "1"
+        spec["inputs"][0] = measured("compute_rate", "0.1234567890129")
+        estimate = derive_estimate(spec)
+        compute = [c for c in estimate["components"] if c["component"] == "compute"][0]
+        self.assertEqual((compute["low"], compute["high"]),
+                         ("0.123456789012", "0.123456789013"))
+
     def test_bad_requests_fail_closed(self):
         cases = []
         bad = request(); bad["formula"]["version"] = "9.9.9"; cases.append(bad)
@@ -155,6 +166,18 @@ class DeriveTests(unittest.TestCase):
                          {"component": "energy", "status": "out_of_range",
                           "low": None, "high": None})
         self.assertEqual(estimate["result"]["withheld_reasons"], ["out_of_range_energy"])
+        self.assertTrue(verify_estimate(estimate))
+
+    def test_total_out_of_range_when_components_sum_past_limit(self):
+        # Each component is below 1e18, but the total reaches it, so the
+        # result is withheld as out of range.
+        spec = request(excluded=("energy", "labor"))
+        spec["scenario"]["horizon_hours"] = "1"
+        spec["inputs"][0] = measured("compute_rate", "600000000000000000")
+        spec["inputs"][4] = measured("amortization", "600000000000000000")
+        estimate = derive_estimate(spec)
+        self.assertEqual(estimate["result"]["state"], "withheld")
+        self.assertEqual(estimate["result"]["withheld_reasons"], ["result_out_of_range"])
         self.assertTrue(verify_estimate(estimate))
 
     def test_labor_cannot_be_recorded_as_measured(self):

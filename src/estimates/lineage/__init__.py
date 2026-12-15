@@ -85,6 +85,7 @@ def _bounds(item: Mapping[str, Any]) -> tuple[Decimal, Decimal]:
 
 
 def _digest(formula: Mapping, scenario: Mapping, inputs: list) -> str:
+    """Hash input lineage only: formula, scenario and inputs, not estimate_id."""
     body = json.dumps({"formula": formula, "scenario": scenario, "inputs": inputs},
                       sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
