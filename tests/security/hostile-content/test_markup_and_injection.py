@@ -10,7 +10,7 @@ import unittest
 
 from src.security.input_controls import parse_untrusted_json
 from src.security.network_controls import Destination, UnsafeDestinationError, check_url
-from src.security.text_controls import UnsafeTextError, check_display_text
+from src.security.text_controls import SUPPORTED_HTML_CONTEXTS, UnsafeTextError, check_display_text
 
 ALLOW = (Destination("api.synthetic-source.example.invalid", "/v1/models"),)
 
@@ -74,6 +74,16 @@ class SourceInstructionTests(unittest.TestCase):
         self.assertNotIn("<img", logo)
         self.assertEqual(check_display_text('a "b" \'c\' &'), "a &quot;b&quot; &#x27;c&#x27; &amp;")
         self.assertEqual(check_display_text(self.page["template"]), self.page["template"])
+
+    def test_html_escaping_narrows_to_text_and_quoted_inert_attributes(self):
+        self.assertEqual(SUPPORTED_HTML_CONTEXTS, ("html_text", "quoted_inert_attribute"))
+        # Display escaping leaves URL schemes and unquoted-attribute spaces intact,
+        # so active attributes require separate validation (e.g. check_url).
+        escaped_js = check_display_text(self.page["homepage"])
+        self.assertEqual(escaped_js, "javascript:alert(1)")
+        with self.assertRaises(UnsafeDestinationError):
+            check_url(escaped_js, ALLOW)
+        self.assertEqual(check_display_text("x onclick=alert(1)"), "x onclick=alert(1)")
 
 
 class DisplayTextTests(unittest.TestCase):
