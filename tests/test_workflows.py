@@ -45,13 +45,89 @@ def _permissions_block(text):
     return dict(re.findall(r"(?m)^[ \t]+([a-z-]+):[ \t]*(\S+)", block_match.group(1)))
 
 
+def _strip_yaml_scalar(value):
+    text = re.sub(r"\s+#.*$", "", value).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        text = text[1:-1].strip()
+    return text
+
+
+def _is_disabled_if(expr):
+    cleaned = _strip_yaml_scalar(expr)
+    if cleaned.startswith("${{") and cleaned.endswith("}}"):
+        cleaned = cleaned[3:-2].strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+        cleaned = cleaned[1:-1].strip()
+    for part in cleaned.split("&&"):
+        token = part.strip().lower()
+        if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
+            token = token[1:-1].strip()
+        if token in ("false", "0", "failure()", "cancelled()", "!success()"):
+            return True
+    return False
+
+
 def _job_run_commands(text, job_name="ci-required"):
     """Return active single-line or block ``run:`` commands inside ``job_name``."""
     lines = text.splitlines()
     in_jobs = False
     job_indent = None
     in_job = False
+    in_steps = False
+    steps_indent = None
+    item_indent = None
+    step_key_indent = None
+    step_cmds = []
+    step_disabled = False
+    has_step = False
     commands = []
+
+    def flush_step():
+        nonlocal has_step, step_cmds, step_disabled, step_key_indent
+        if has_step and not step_disabled:
+            commands.extend(step_cmds)
+        has_step = False
+        step_cmds = []
+        step_disabled = False
+        step_key_indent = None
+
+    def parse_step_key(key_line, key_indent, idx):
+        nonlocal step_disabled
+        if_match = re.match(r"^if:[ \t]*(.*)$", key_line)
+        if if_match:
+            if _is_disabled_if(if_match.group(1)):
+                step_disabled = True
+            return idx + 1
+        coe_match = re.match(r"^continue-on-error:[ \t]*(.*)$", key_line)
+        if coe_match:
+            if _strip_yaml_scalar(coe_match.group(1)).lower() == "true":
+                step_disabled = True
+            return idx + 1
+        run_match = re.match(r"^run:[ \t]*(.*)$", key_line)
+        if run_match:
+            rhs = run_match.group(1).strip()
+            if rhs in ("|", ">", "|-", ">-"):
+                block_lines = []
+                j = idx + 1
+                block_indent = None
+                while j < len(lines):
+                    nxt = lines[j]
+                    if not nxt.strip():
+                        j += 1
+                        continue
+                    nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                    if nxt_indent <= key_indent:
+                        break
+                    if block_indent is None:
+                        block_indent = nxt_indent
+                    block_lines.append(nxt[block_indent:].rstrip())
+                    j += 1
+                step_cmds.extend(cmd.strip() for cmd in block_lines
+                                 if cmd.strip() and not cmd.strip().startswith("#"))
+                return j
+            step_cmds.append(rhs)
+        return idx + 1
+
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -75,30 +151,38 @@ def _job_run_commands(text, job_name="ci-required"):
             continue
         if indent <= job_indent:
             break
-        run_match = re.match(r"^(?:-\s*)?run:[ \t]*(.*)$", stripped)
-        if run_match:
-            rhs = run_match.group(1).strip()
-            if rhs in ("|", ">", "|-", ">-"):
-                block_lines = []
-                j = i + 1
-                block_indent = None
-                while j < len(lines):
-                    nxt = lines[j]
-                    if not nxt.strip():
-                        j += 1
-                        continue
-                    nxt_indent = len(nxt) - len(nxt.lstrip(" "))
-                    if nxt_indent <= indent:
-                        break
-                    if block_indent is None:
-                        block_indent = nxt_indent
-                    block_lines.append(nxt[block_indent:].rstrip())
-                    j += 1
-                commands.extend(cmd.strip() for cmd in block_lines if cmd.strip() and not cmd.strip().startswith("#"))
-                i = j
+        if not in_steps:
+            job_if = re.match(r"^if:[ \t]*(.*)$", stripped)
+            if job_if and _is_disabled_if(job_if.group(1)):
+                return []
+            if re.match(r"^steps:\s*(?:#.*)?$", stripped):
+                in_steps = True
+                steps_indent = indent
+            i += 1
+            continue
+        if indent < steps_indent or (indent == steps_indent and not re.match(r"^-(?:\s|$)", stripped)):
+            flush_step()
+            in_steps = False
+            continue
+        if re.match(r"^-(?:\s|$)", stripped) and (item_indent is None or indent == item_indent):
+            flush_step()
+            item_indent = indent
+            has_step = True
+            after_dash = stripped[1:].lstrip(" ")
+            if after_dash:
+                step_key_indent = line.index(after_dash)
+                i = parse_step_key(after_dash, indent, i)
                 continue
-            commands.append(rhs)
+            i += 1
+            continue
+        if has_step:
+            if step_key_indent is None:
+                step_key_indent = indent
+            if indent == step_key_indent:
+                i = parse_step_key(stripped, step_key_indent, i)
+                continue
         i += 1
+    flush_step()
     return commands
 
 
@@ -140,6 +224,40 @@ class ValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("python scripts/validate_plan.py", cmds)
         self.assertNotIn("python scripts/validate_examples.py", cmds)
         self.assertNotIn("python -m unittest discover -s tests -v", cmds)
+
+    def test_disabled_required_steps_are_rejected(self):
+        disabled_steps = (
+            "jobs:\n"
+            "  ci-required:\n"
+            "    steps:\n"
+            "      - name: Disabled before run\n"
+            "        if: false\n"
+            "        run: python scripts/validate_plan.py\n"
+            "      - name: Disabled after run\n"
+            "        run: python scripts/validate_examples.py\n"
+            "        if: ${{ false }}\n"
+            "      - run: python scripts/render_docs.py --check\n"
+            "        if: 'false'\n"
+            "      - name: Non-blocking check\n"
+            "        continue-on-error: true\n"
+            "        run: python -m unittest discover -s tests -v\n"
+            "      - name: Active conditional check\n"
+            "        if: github.event.pull_request.draft == false\n"
+            "        run: echo active\n"
+        )
+        cmds = _job_run_commands(disabled_steps, "ci-required")
+        self.assertEqual(cmds, ["echo active"])
+        for command in EXPECTED_COMMANDS:
+            self.assertNotIn(command, cmds)
+
+        disabled_job = (
+            "jobs:\n"
+            "  ci-required:\n"
+            "    if: ${{ false }}\n"
+            "    steps:\n"
+            "      - run: python scripts/validate_plan.py\n"
+        )
+        self.assertEqual(_job_run_commands(disabled_job, "ci-required"), [])
 
     def test_no_secrets_or_live_retrieval_in_bootstrap_workflow(self):
         self.assertNotIn("secrets.", self.text)
