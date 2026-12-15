@@ -188,6 +188,32 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(self.r.resolve(B, upto=2), B)
         self.assertEqual(self.r.claims_for(A, self.claims), [P + "claim:1", P + "claim:2"])
 
+    def test_stale_split_undo_is_rejected_without_mutating_graph_or_pins(self):
+        self.r.record(dec(1, "merge", alias=B, surv=A))
+        self.r.record(dec(2, "split", alias=B, surv=A))
+        self.r.record(dec(3, "merge", alias=B, surv=C))
+        self.r.record(dec(4, "split", alias=B, surv=C))
+        with self.assertRaises(ResolutionError):
+            self.r.record(dec(5, "undo", undoes=2))
+        self.assertEqual(len(self.r), 4)
+        self.assertEqual(self.r.resolve(B), B)
+        self.assertEqual(self.r.resolve(B, upto=1), A)
+        self.assertEqual(self.r.resolve(B, upto=2), B)
+        self.assertEqual(self.r.resolve(B, upto=3), C)
+        self.assertEqual(self.r.claims_for(B, self.claims), [P + "claim:1"])
+        self.assertEqual(self.r.claims_for(A, self.claims, upto=1), [P + "claim:1", P + "claim:2"])
+        self.assertEqual(self.r.claims_for(C, self.claims, upto=3), [P + "claim:1"])
+
+        # Also reject stale split undo after a subsequent merge was itself undone.
+        r = Resolution([A, B, C])
+        r.record(dec(1, "merge", alias=B, surv=A))
+        r.record(dec(2, "split", alias=B, surv=A))
+        r.record(dec(3, "merge", alias=B, surv=A))
+        r.record(dec(4, "undo", undoes=3))
+        with self.assertRaises(ResolutionError):
+            r.record(dec(5, "undo", undoes=2))
+        self.assertEqual((len(r), r.resolve(B), r.resolve(B, upto=3)), (4, B, A))
+
     def test_record_snapshots_evidence_refs(self):
         d = dec(1, "merge", alias=B, surv=A)
         ret = self.r.record(d)

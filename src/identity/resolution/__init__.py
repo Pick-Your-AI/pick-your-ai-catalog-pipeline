@@ -106,10 +106,11 @@ class Resolution:
         red: dict[str, str] = {}
         owner: dict[str, str] = {}
         split_owner: dict[str, str] = {}
+        split_state: dict[str, str] = {}
         done: dict[str, dict[str, Any]] = {}
         for d in chain[: len(chain) if upto is None else upto]:
             done[d["decision_id"]] = d
-            self._apply(red, d, done, owner, split_owner)
+            self._apply(red, d, done, owner, split_owner, split_state)
         return red
 
     @staticmethod
@@ -119,11 +120,14 @@ class Resolution:
         done: Mapping[str, Mapping[str, Any]],
         owner: dict[str, str] | None = None,
         split_owner: dict[str, str] | None = None,
+        split_state: dict[str, str] | None = None,
     ) -> None:
         if owner is None:
             owner = {}
         if split_owner is None:
             split_owner = {}
+        if split_state is None:
+            split_state = {}
 
         def root(x: str) -> str:
             while x in red:
@@ -140,6 +144,7 @@ class Resolution:
             if alias in red.values():
                 raise ResolutionError("another alias still resolves through that alias")
             del red[alias]
+            split_state.pop(alias, None)
             return owner.pop(alias, "")
 
         def link(alias: str, surv: str, decision_id: str) -> None:
@@ -147,20 +152,24 @@ class Resolution:
                 raise ResolutionError("merge would orphan or loop")
             red[alias] = surv
             owner[alias] = decision_id
+            split_state.pop(alias, None)
 
         act = d["action"]
         if act == "undo":
             t = done[d["undoes"]]
-            # undo of a merge removes its redirect; undo of a split restores it with its original owner
+            # undo of a merge removes its redirect; undo of a split restores it only if not superseded
             if t["action"] == "merge":
                 unlink(t["alias_id"], t["survivor_id"], target_id=t["decision_id"])
             else:
+                if split_state.get(t["alias_id"]) != t["decision_id"]:
+                    raise ResolutionError("split target was superseded by a later decision")
                 link(t["alias_id"], t["survivor_id"], split_owner.get(t["decision_id"], ""))
             return
         if act == "merge":
             link(d["alias_id"], d["survivor_id"], d["decision_id"])
         else:  # split
             split_owner[d["decision_id"]] = unlink(d["alias_id"], d["survivor_id"])
+            split_state[d["alias_id"]] = d["decision_id"]
 
     def record(self, decision: Any) -> dict[str, Any]:
         """Validate fully, then append. A failed decision changes nothing."""
