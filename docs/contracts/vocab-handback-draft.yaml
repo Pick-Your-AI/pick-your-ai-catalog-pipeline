@@ -1,0 +1,182 @@
+# DRAFT hand-back for Knowledge-Base/vocab/pick-your-ai-catalog-pipeline.yaml
+# (Knowledge-Base #12 template). Kept in this repo as a draft so the vocabulary can be
+# reviewed here first (see docs/contracts/shared-vocabulary-proposal.md). It is NOT the
+# hand-back itself: the hand-back is a PR to Knowledge-Base, opened only after the
+# vocabulary in the proposal is accepted, with `handback: ready` and `Closes` lines for
+# catalog-pipeline #120-#124. `freeze_request` is deliberately empty until then.
+repo: pick-your-ai-catalog-pipeline
+lead: "@Pick-Your-AI/lead-maintainers-catalog-pipeline"
+handback: draft
+issues:
+  index: https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/120
+  glossary: https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/121
+  codeowners: https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/122
+  dictionary: https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/123
+  llms: https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/124
+
+# Index: where this repo's vocabulary and source-of-truth files live.
+index:
+  - path: src/directory/crosswalk.json
+    what: Pinned upstream identities, directory-to-builder kind links, vocabulary rules
+  - path: src/directory/__init__.py
+    what: Offline adapter that applies the crosswalk vocabulary rules to one record
+  - path: schemas/directory-crosswalk.schema.json
+    what: Structure of the crosswalk draft
+  - path: schemas/v0.1/catalog-record.schema.json
+    what: Pipeline draft record schema, including the 27 entity_kind values
+  - path: docs/contracts/directory-crosswalk.md
+    what: Crosswalk decisions, coverage at the pinned commits, decisions still required
+  - path: docs/contracts/shared-vocabulary-proposal.md
+    what: Decision proposal for the shared vocabulary (internal-discussion #53)
+  - path: docs/ARCHITECTURE.md
+    what: Prose spec, including the frozen builder contract as a consumer projection
+
+# Glossary: terms this repo uses, each attached to one upper class from
+# dictionary/upper.json (Knowledge-Base #12). IDs reuse the Knowledge-Base #5 merged
+# proposal merge candidates where one exists; term.data.modality,
+# term.dataset.category and term.pipeline.entity_kind are new proposals from this repo.
+terms:
+  - id: term.component.kind
+    label: component kind
+    alt_labels: [builder kind]
+    definition: One of the 29 frozen builder v1 component kinds from component-registry.json.
+    upper: upper.Classification
+    cite: src/directory/crosswalk.json:5
+    not_to_confuse_with: [term.pipeline.entity_kind]
+  - id: term.pipeline.entity_kind
+    label: entity kind
+    alt_labels: []
+    definition: One of the pipeline draft record's 27 entity_kind values. A pipeline-side discriminator, distinct from the 29 builder kinds.
+    upper: upper.Classification
+    cite: schemas/v0.1/catalog-record.schema.json:24
+    not_to_confuse_with: [term.component.kind]
+  - id: term.data.modality
+    label: modality
+    alt_labels: []
+    definition: A modality label. Dataset source terms are Title Case data conventions (Text, Speech & Audio); v1 wire values are lowercase (text, image, audio, video, structured).
+    upper: upper.Classification
+    cite: src/directory/crosswalk.json:520
+    not_to_confuse_with: []
+  - id: term.dataset.category
+    label: dataset category
+    alt_labels: []
+    definition: A dataset category label (Training Corpus, Evaluation Benchmark, Retrieval & Embedding Corpus, and others) that selects which builder kinds a dataset record may link to.
+    upper: upper.Classification
+    cite: src/directory/crosswalk.json:177
+    not_to_confuse_with: [term.component.kind]
+  - id: term.price.billing_class
+    label: billing class
+    alt_labels: []
+    definition: A v1 billing class for a priced offering. Pricing never defaults to free; without an exact rule the class stays unknown.
+    upper: upper.Offering
+    cite: src/directory/crosswalk.json:759
+    not_to_confuse_with: [term.price.meter]
+  - id: term.price.meter
+    label: billing meter
+    alt_labels: []
+    definition: What a price is charged per (priced per what). A meter is not a measurement unit; price claims in the pipeline put the meter in unit, and a meter field is the intended fix.
+    upper: upper.Measurement
+    cite: src/directory/crosswalk.json:759
+    not_to_confuse_with: [term.price.billing_class]
+  - id: term.evidence.class
+    label: evidence class
+    alt_labels: [evidence grade]
+    definition: Evidence type, not a rank. Primary documentation, Vendor claim, Independent measurement, Estimate.
+    upper: upper.Evidence
+    cite: schemas/v0.1/catalog-record.schema.json:111
+    not_to_confuse_with: [term.evidence.confidence]
+  - id: term.evidence.confidence
+    label: confidence
+    alt_labels: []
+    definition: Ordinal confidence (Unverified, Low, Medium, High). A separate axis from evidence class; never merged with it.
+    upper: upper.Status
+    cite: schemas/v0.1/catalog-record.schema.json:119
+    not_to_confuse_with: [term.evidence.class]
+  - id: term.evidence.claim
+    label: claim
+    alt_labels: []
+    definition: One scoped assertion. Subject, field path, value or explicit unknown, unit, scope, evidence.
+    upper: upper.Claim
+    cite: docs/ARCHITECTURE.md:51
+    not_to_confuse_with: [term.evidence.class]
+  - id: term.status.unknown
+    label: unknown
+    alt_labels: []
+    definition: Value not established. Never zero, false or pass.
+    upper: upper.Status
+    cite: src/directory/crosswalk.json:625
+    not_to_confuse_with: []
+  - id: term.evidence.verification_status
+    label: verification status
+    alt_labels: []
+    definition: Verification state of a claim or record (not_verified, independently_reproduced). Neither value means true.
+    upper: upper.Status
+    cite: schemas/v0.1/catalog-record.schema.json:127
+    not_to_confuse_with: [term.evidence.review_state]
+  - id: term.evidence.review_state
+    label: review state
+    alt_labels: []
+    definition: Evidence review state (unknown, source_checked, reviewed, independently_reproduced).
+    upper: upper.Status
+    cite: schemas/evidence-assessment.schema.json:15
+    not_to_confuse_with: [term.evidence.verification_status]
+  - id: term.evidence.receipt
+    label: receipt
+    alt_labels: [capture receipt]
+    definition: A dated receipt for a capture, review, release or approval. Identity only; a receipt is not a rights grant.
+    upper: upper.Evidence
+    cite: docs/ARCHITECTURE.md:45
+    not_to_confuse_with: []
+  - id: term.evidence.source
+    label: source
+    alt_labels: []
+    definition: A cited locator or registered source (provider location or interface). This ID is the cited-locator sense; data_source as a builder kind is term.component.kind.
+    upper: upper.Evidence
+    cite: docs/ARCHITECTURE.md:41
+    not_to_confuse_with: [term.component.kind]
+  - id: term.rights.decision
+    label: rights decision
+    alt_labels: [source-use decision]
+    definition: A rights decision scoped by source, material, product and operation (permit, deny, conditional, unknown, revoked in the pipeline).
+    upper: upper.Rule
+    cite: schemas/v0.1/source-use-decision.schema.json:87
+    not_to_confuse_with: []
+  - id: term.benchmark.suite
+    label: benchmark suite
+    alt_labels: [evaluation suite]
+    definition: A benchmark definition (suite is a dataset plus a scoring protocol). Distinct from one execution of it (benchmark run).
+    upper: upper.Artifact
+    cite: src/directory/crosswalk.json:177
+    not_to_confuse_with: []
+  - id: term.dataset.dataset
+    label: dataset
+    alt_labels: []
+    definition: A dataset, with its version and split chain. Distinct from a training_dataset builder kind link, which is a role the dataset may play.
+    upper: upper.Artifact
+    cite: src/directory/crosswalk.json:177
+    not_to_confuse_with: [term.component.kind]
+
+# Dictionary: term IDs to freeze in the next dictionary version.
+# Deliberately empty: nothing is frozen while the terms above are proposed.
+# Freeze is requested only after the vocabulary is accepted (see the proposal doc).
+freeze_request: []
+
+# CODEOWNERS: who must review changes to this file and to these terms.
+# Names the lead team from catalog-pipeline #120-#124. Note: this repo's
+# .github/CODEOWNERS currently names only @CompleteDotTech, and internal-discussion
+# #53 names oxfern as lead maintainer while the vocab issues name the team.
+# Person-vs-team ownership is open under catalog-pipeline #122, not decided here.
+codeowners:
+  - "@Pick-Your-AI/lead-maintainers-catalog-pipeline"
+
+# llms.txt + injection inoculation (data-quality#9, Knowledge-Base#11)
+llms:
+  publishes_agent_readable: true
+  llms_txt: ""
+  skills_reading_untrusted_text: []
+  inoculation_adopted: false
+  fixture_candidates:
+    - examples/synthetic-hardware.json
+    - examples/synthetic-model.json
+
+notes: "Draft hand-back for review in this repo. No term is frozen yet: freeze_request is empty until the shared vocabulary proposal (docs/contracts/shared-vocabulary-proposal.md) is accepted by the receiving maintainer. The hand-back PR to Knowledge-Base is opened only then, with handback ready and Closes lines for catalog-pipeline #120-#124. llms_txt is planned, not published; the repo has no site or API and no agent skills reading untrusted text, but its schemas and docs are agent-read and its synthetic fixtures are injection candidates because the adapter reads outside records."
