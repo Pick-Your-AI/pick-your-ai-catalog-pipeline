@@ -20,7 +20,7 @@ Each relation type fixes the allowed kind at each end, the maximum outgoing edge
 | removed | no | yes | yes | no | block until reviewed |
 | rights_withdrawn | no | no | yes | no | block until reviewed |
 
-Only `unavailable` can return to `active`. `rights_withdrawn` is final. A tombstone returns only the entity ID, state, reason code, date, whether a replacement is known, and the replacement ID if that replacement is still available. A replacement must exist, have the same kind and not form a cycle.
+Only `unavailable` can return to `active`. `rights_withdrawn` is final. Lifecycle transitions must be dated on or after the entity's previous transition date; an earlier effective date rejects the whole batch. Each applied event keeps validated history in `events`, including `entity_id` and prior lifecycle details before state transitions. A tombstone returns only the entity ID, state, reason code, date, whether a replacement is known, and the replacement ID if that replacement is still available. A replacement must exist, have the same kind and not form a cycle.
 
 `impact()` traces the offers, benchmarks, builds and exports that depend on an entity through active edges.
 

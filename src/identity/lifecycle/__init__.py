@@ -112,7 +112,43 @@ def _supersession_cycle(graph: dict, entity_id: str, replacement_id: str) -> boo
     return False
 
 
-def _apply(graph: dict, event: dict) -> None:
+def _event_record(event: dict, prior: dict | None = None) -> dict:
+    """Build an immutable validated history entry for graph['events']."""
+    kind = event["event_type"]
+    record: dict = {"event_id": event["event_id"], "event_type": kind}
+    if kind == "entity_registered":
+        record.update(
+            entity_id=event["entity_id"],
+            entity_kind=event["entity_kind"],
+            revision=event["revision"],
+        )
+    elif kind == "relation_added":
+        record.update(
+            relation_id=event["relation_id"],
+            relation_type=event["relation_type"],
+            from_id=event["from_id"],
+            to_id=event["to_id"],
+            from_revision=event["from_revision"],
+            to_revision=event["to_revision"],
+            effective_from=event["effective_from"],
+        )
+    elif kind == "relation_ended":
+        record.update(relation_id=event["relation_id"], effective_to=event["effective_to"])
+    else:
+        record.update(
+            entity_id=event["entity_id"],
+            from_state=prior["state"] if prior is not None else None,
+            to_state=event["new_state"],
+            reason_code=event["reason_code"],
+            replacement_known=event["replacement_known"],
+            replacement_id=event.get("replacement_id"),
+            effective_date=event["effective_date"],
+            prior=prior,
+        )
+    return record
+
+
+def _apply(graph: dict, event: dict) -> dict | None:
     ents, rels = graph["entities"], graph["relations"]
     kind = event["event_type"]
     if kind == "entity_registered":
@@ -121,7 +157,8 @@ def _apply(graph: dict, event: dict) -> None:
         ents[event["entity_id"]] = {"kind": event["entity_kind"], "revision": event["revision"],
                                     "state": "active", "reason_code": None, "replacement_id": None,
                                     "replacement_known": False, "effective_date": None}
-    elif kind == "relation_added":
+        return None
+    if kind == "relation_added":
         rule = RELATION_RULES.get(event["relation_type"])
         src, dst = ents.get(event["from_id"]), ents.get(event["to_id"])
         if src is None or dst is None:
@@ -158,7 +195,8 @@ def _apply(graph: dict, event: dict) -> None:
             "active": True,
             "effective_to": None,
         }
-    elif kind == "relation_ended":
+        return None
+    if kind == "relation_ended":
         _valid_date(event["effective_to"])
         rel = rels.get(event["relation_id"])
         if rel is None or not rel["active"]:
@@ -166,33 +204,43 @@ def _apply(graph: dict, event: dict) -> None:
         if event["effective_to"] < rel["effective_from"]:
             _fail("relation ends before it starts")
         rel["active"], rel["effective_to"] = False, event["effective_to"]
-    else:
-        _valid_date(event["effective_date"])
-        ent = ents.get(event["entity_id"])
-        if ent is None:
-            _fail("unknown entity")
-        new = event["new_state"]
-        if new not in ALLOWED_TRANSITIONS[ent["state"]]:
-            _fail("transition not allowed")
-        if event["reason_code"] not in ALLOWED_REASONS[new]:
-            _fail("reason_code not allowed for state")
-        rep = event.get("replacement_id")
-        if event["replacement_known"] != (rep is not None):
-            _fail("replacement flag and id disagree")
-        if rep is not None:
-            if new not in STATES_ALLOWING_REPLACEMENT:
-                _fail("replacement not allowed for state")
-            target = ents.get(rep)
-            if target is None:
-                _fail("dangling replacement")
-            if target["kind"] != ent["kind"] or rep == event["entity_id"]:
-                _fail("wrong-kind replacement")
-            if target["state"] not in AVAILABLE_REPLACEMENT_STATES:
-                _fail("replacement is not available")
-            if _supersession_cycle(graph, event["entity_id"], rep):
-                _fail("forbidden cycle")
-        ent.update(state=new, reason_code=event["reason_code"], replacement_id=rep,
-                   replacement_known=event["replacement_known"], effective_date=event["effective_date"])
+        return None
+    _valid_date(event["effective_date"])
+    ent = ents.get(event["entity_id"])
+    if ent is None:
+        _fail("unknown entity")
+    if ent["effective_date"] is not None and event["effective_date"] < ent["effective_date"]:
+        _fail("lifecycle event out of order")
+    new = event["new_state"]
+    if new not in ALLOWED_TRANSITIONS[ent["state"]]:
+        _fail("transition not allowed")
+    if event["reason_code"] not in ALLOWED_REASONS[new]:
+        _fail("reason_code not allowed for state")
+    rep = event.get("replacement_id")
+    if event["replacement_known"] != (rep is not None):
+        _fail("replacement flag and id disagree")
+    if rep is not None:
+        if new not in STATES_ALLOWING_REPLACEMENT:
+            _fail("replacement not allowed for state")
+        target = ents.get(rep)
+        if target is None:
+            _fail("dangling replacement")
+        if target["kind"] != ent["kind"] or rep == event["entity_id"]:
+            _fail("wrong-kind replacement")
+        if target["state"] not in AVAILABLE_REPLACEMENT_STATES:
+            _fail("replacement is not available")
+        if _supersession_cycle(graph, event["entity_id"], rep):
+            _fail("forbidden cycle")
+    prior = {
+        "state": ent["state"],
+        "reason_code": ent["reason_code"],
+        "replacement_id": ent["replacement_id"],
+        "replacement_known": ent["replacement_known"],
+        "effective_date": ent["effective_date"],
+    }
+    ent.update(state=new, reason_code=event["reason_code"], replacement_id=rep,
+               replacement_known=event["replacement_known"], effective_date=event["effective_date"])
+    return prior
 
 
 def apply_events(graph: dict, events: list) -> dict:
@@ -212,8 +260,8 @@ def apply_events(graph: dict, events: list) -> dict:
         if event["event_id"] in seen:
             _fail("duplicate event id")
         seen.add(event["event_id"])
-        _apply(work, event)
-        work["events"].append({"event_id": event["event_id"], "event_type": event["event_type"]})
+        prior = _apply(work, event)
+        work["events"].append(_event_record(event, prior))
     return work
 
 

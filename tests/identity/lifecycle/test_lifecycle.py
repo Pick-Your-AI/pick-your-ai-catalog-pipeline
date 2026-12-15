@@ -103,9 +103,37 @@ class LifecycleStateTests(unittest.TestCase):
                 apply_events(g, [life("art", state, "restored", n=2)])
 
     def test_unavailable_can_be_restored(self):
-        g = apply_events(base_graph(), [life("art", "unavailable", "temporarily_unavailable")])
-        g = apply_events(g, [life("art", "active", "restored")])
+        g = apply_events(base_graph(), [life("art", "unavailable", "temporarily_unavailable", date="2026-06-01")])
+        g = apply_events(g, [life("art", "active", "restored", date="2026-06-05")])
         self.assertEqual(effects_for(g, sid("art"))["state"], "active")
+        transitions = [e for e in g["events"] if e["event_type"] == "lifecycle_changed"]
+        self.assertEqual(len(transitions), 2)
+        self.assertEqual(transitions[0]["entity_id"], sid("art"))
+        self.assertEqual(transitions[0]["prior"], {
+            "state": "active", "reason_code": None, "replacement_id": None,
+            "replacement_known": False, "effective_date": None,
+        })
+        self.assertEqual(transitions[1]["entity_id"], sid("art"))
+        self.assertEqual((transitions[1]["from_state"], transitions[1]["to_state"]), ("unavailable", "active"))
+        self.assertEqual(transitions[1]["prior"], {
+            "state": "unavailable", "reason_code": "temporarily_unavailable", "replacement_id": None,
+            "replacement_known": False, "effective_date": "2026-06-01",
+        })
+
+    def test_lifecycle_transition_rejects_earlier_date_atomically(self):
+        g = apply_events(base_graph(), [life("rel-a", "deprecated", "superseded", replacement="rel-b", date="2026-06-10")])
+        before = copy.deepcopy(g)
+        with self.assertRaises(LifecycleError):
+            apply_events(g, [life("rel-a", "removed", "superseded", replacement="rel-b", date="2026-06-09")])
+        self.assertEqual(g, before)
+        # Same-day subsequent transition remains accepted.
+        g = apply_events(g, [life("rel-a", "removed", "superseded", replacement="rel-b", date="2026-06-10")])
+        last = g["events"][-1]
+        self.assertEqual(last["entity_id"], sid("rel-a"))
+        self.assertEqual(last["prior"], {
+            "state": "deprecated", "reason_code": "superseded", "replacement_id": sid("rel-b"),
+            "replacement_known": True, "effective_date": "2026-06-10",
+        })
 
 
 class TombstoneTests(unittest.TestCase):
