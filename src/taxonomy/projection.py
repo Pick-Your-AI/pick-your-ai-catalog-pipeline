@@ -141,6 +141,8 @@ def project(doc, locale):
     rows = []
     for t in doc["terms"]:
         label = t["labels"].get(locale)
+        available = _nonblank(label)
         rows.append({"id": t["id"], "dimension": t["dimension"],
-                     "label": label, "label_status": "available" if label else "unknown"})
+                     "label": label if available else None,
+                     "label_status": "available" if available else "unknown"})
     return rows

@@ -202,6 +202,34 @@ class TaxonomyTest(unittest.TestCase):
             with self.assertRaises(TaxonomyError):
                 project(t, "en")
 
+    def test_blank_labels_and_version_entries_are_rejected(self):
+        for blank in ("", " ", "   \t", "1.0\n", "1.0\r"):
+            with self.subTest(blank=blank):
+                t = taxonomy()
+                t["terms"][0]["labels"]["en"] = blank
+                self.assertEqual(taxonomy_errors(t), ["taxonomy_schema_invalid"])
+                with self.assertRaises(TaxonomyError):
+                    facet_counts(t)
+                with self.assertRaises(TaxonomyError):
+                    project(t, "en")
+
+                self.assertEqual(
+                    relationship_errors(edge(version_constraint={
+                        "status": "listed",
+                        "source_versions": [blank],
+                        "target_versions": [],
+                    })),
+                    ["relationship_schema_invalid"],
+                )
+                self.assertEqual(
+                    relationship_errors(edge(version_constraint={
+                        "status": "listed",
+                        "source_versions": [],
+                        "target_versions": [blank],
+                    })),
+                    ["relationship_schema_invalid"],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

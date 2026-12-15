@@ -22,8 +22,8 @@
       "required": ["status", "source_versions", "target_versions"],
       "properties": {
         "status": {"enum": ["unknown", "any_version", "listed"]},
-        "source_versions": {"type": "array", "items": {"type": "string", "minLength": 1}},
-        "target_versions": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        "source_versions": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^[^\\S\\r\\n]*\\S[^\\r\\n]*$(?![\\s\\S])"}},
+        "target_versions": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^[^\\S\\r\\n]*\\S[^\\r\\n]*$(?![\\s\\S])"}}
       }
     },
     "region_constraint": {
