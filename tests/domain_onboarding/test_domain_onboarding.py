@@ -121,6 +121,16 @@ class DomainOnboardingTest(unittest.TestCase):
         for blank in ("", "   ", "\t\n"):
             self.assertNotEqual(errors(mutate(["schema_mapping", 0, "scope"], blank)), [], repr(blank))
 
+    def test_handoff_ref_allows_null_and_rejects_blank_strings(self):
+        self.assertEqual(errors(mutate(["schema_mapping", 0, "handoff_ref"], None)), [])
+        self.assertEqual(errors(mutate(["schema_mapping", 0, "handoff_ref"], "urn:pya:synthetic:handoff:1")), [])
+        for blank in ("", "   ", "\t\n"):
+            self.assertNotEqual(errors(mutate(["schema_mapping", 0, "handoff_ref"], blank)), [], repr(blank))
+
+    def test_exclusions_reject_whitespace_items_and_duplicates(self):
+        for bad in (["   "], ["\t\n"], ["Raw dataset rows", "   "], ["a", "a"]):
+            self.assertNotEqual(errors(mutate(["exclusions"], bad)), [], repr(bad))
+
     def test_full_text_copy_and_empty_mapping_are_refused(self):
         self.assertNotEqual(errors(mutate(["schema_mapping", 0, "full_text_copy"], True)), [])
         self.assertNotEqual(errors(mutate(["schema_mapping"], [])), [])

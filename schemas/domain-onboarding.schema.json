@@ -34,7 +34,7 @@
         "properties": {
           "field": {"type": "string", "pattern": "^[a-z][a-z0-9_.]{0,63}$(?![\\s\\S])"},
           "scope": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"},
-          "handoff_ref": {"type": ["string", "null"], "maxLength": 512},
+          "handoff_ref": {"type": ["string", "null"], "minLength": 1, "maxLength": 512, "pattern": "\\S"},
           "full_text_copy": {"const": false}
         }
       }
@@ -56,7 +56,7 @@
       "then": {"properties": {"rights_decision_ref": {"type": "string", "minLength": 1, "pattern": "\\S"}}}
     },
     "source_feasibility": {"enum": ["unknown", "not_feasible", "feasible_with_conditions"]},
-    "exclusions": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+    "exclusions": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"}},
     "expected_volume": {"$ref": "#/$defs/measure"},
     "review_cost": {"$ref": "#/$defs/measure"},
     "maintenance_plan": {
