@@ -203,6 +203,35 @@ class CorrectionTests(unittest.TestCase):
         self.assertIsNone(rows[2]["superseded_by"])
         self.assertIsNone(rows[3]["superseded_by"])
 
+    def test_correction_on_completed_multistage_history_must_target_latest_event(self):
+        log = self.failed_log()
+        log.add(event(2, "attempted", kind="correction", actor="a", data=V2,
+                      start="2026-02-01T00:00:00Z", reason="fix", supersedes=log.ref(1)), data=V2)
+        log.add(event(3, "accepted", kind="correction", actor="r", role="reviewer", data=V2,
+                      start="2026-02-02T00:00:00Z", reason="accept"), data=V2)
+        log.add(event(4, "released", kind="correction", actor="a", data=V2,
+                      start="2026-02-03T00:00:00Z", reason="release"), data=V2)
+        other_obj = "urn:pya:synthetic:claim:other"
+        other_ev = event(5, "planned", actor="a", data=V1, start="2026-02-04T00:00:00Z")
+        other_ev["subject"]["object_id"] = other_obj
+        log.add(other_ev, data=V1)
+
+        v3 = b'{"value":"1.40"}'
+        # Older unsuperseded stages (attempted=2, accepted=3) cannot be targeted once released (4) exists.
+        for stale_event in (2, 3):
+            with self.subTest(stale_event=stale_event), self.assertRaises(CorrectionError):
+                log.add(event(6, "attempted", kind="correction", actor="a", data=v3,
+                              start="2026-02-05T00:00:00Z", reason="stale target",
+                              supersedes=log.ref(stale_event)), data=v3)
+
+        # Targeting the latest event for OBJ (event 4) succeeds even after an unrelated object event.
+        log.add(event(6, "attempted", kind="correction", actor="a", data=v3,
+                      start="2026-02-05T00:00:00Z", reason="update released",
+                      supersedes=log.ref(4)), data=v3)
+        rows = history(log.entries, **log.args(), object_id=OBJ)
+        self.assertEqual(rows[-2]["superseded_by"], "urn:pya:synthetic:event:6")
+        self.assertIsNone(rows[-1]["superseded_by"])
+
     def test_tampering_is_detected(self):
         log = self.failed_log()
         log.add(event(2, kind="correction", data=V2, reason="r", supersedes=log.ref(1),

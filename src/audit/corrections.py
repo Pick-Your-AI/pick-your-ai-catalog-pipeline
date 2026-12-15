@@ -86,8 +86,12 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
             raise CorrectionError("Superseded event hash does not match the retained bytes")
         if old["subject"]["object_id"] != subject["object_id"]:
             raise CorrectionError("A correction must name the same subject object")
+        object_events = [item for _, item in decoded
+                         if item["subject"]["object_id"] == subject["object_id"]]
         if old["event_id"] in replaced:
             raise CorrectionError("Event is already superseded; supersede the latest event")
+        if old["event_id"] != object_events[-1]["event_id"]:
+            raise CorrectionError("A correction must supersede the latest event for the object")
         if _instant(old["effective_from"]) > start:
             raise CorrectionError("Correction cannot start before the event it supersedes")
         if event["kind"] == "correction" and old["subject"]["object_sha256"] == subject["object_sha256"] \
