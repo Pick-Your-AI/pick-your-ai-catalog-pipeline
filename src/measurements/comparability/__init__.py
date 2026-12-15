@@ -65,7 +65,11 @@ def _check(item: Any, validator: Draft202012Validator) -> dict:
 
 
 def _known(value: Any) -> bool:
-    return value is not None and value != "unknown"
+    if value is None:
+        return False
+    if isinstance(value, str) and value.lower() == "unknown":
+        return False
+    return True
 
 
 def _reasons(a: Mapping, b: Mapping) -> dict[str, set]:

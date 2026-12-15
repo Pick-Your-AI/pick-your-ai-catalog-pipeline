@@ -81,13 +81,33 @@ class CompareTests(unittest.TestCase):
         for field, reason in (("hardware_id", "hardware:unknown"), ("precision", "precision:unknown"),
                               ("dataset_version", "dataset:unknown"), ("direction", "direction:unknown"),
                               ("unit", "unit:unknown"), ("measurement_scope", "measurement_scope:unknown")):
-            values = ("unknown",) if field == "direction" else ((None, "unknown") if field in ("unit", "measurement_scope") else (None,))
+            values = ("unknown",) if field == "direction" else (
+                (None, "unknown", "Unknown", "UNKNOWN") if field == "unit"
+                else ((None, "unknown") if field == "measurement_scope" else (None,))
+            )
             for value in values:
                 with self.subTest(field=field, value=value):
                     result = compare(m("a", "100", "110"), m("b", "50", "60", **{field: value}), "urn:pya:synthetic:cmp:5")
                     self.assertEqual(result["verdict"], "insufficient_evidence", field)
                     self.assertEqual(result["relation"], "not_assessed")
                     self.assertIn(reason, result["reasons"])
+
+    def test_mixed_case_unknown_unit_sentinel_never_compares_or_ranks(self):
+        for first_unit, second_unit in (("Unknown", "Unknown"), ("Unknown", "UNKNOWN"), ("UNKNOWN", "tokens/s")):
+            with self.subTest(first_unit=first_unit, second_unit=second_unit):
+                pair = compare(
+                    m("a", "100", "110", unit=first_unit),
+                    m("b", "50", "60", unit=second_unit),
+                    "urn:pya:synthetic:cmp:25",
+                )
+                self.assertEqual(pair["verdict"], "insufficient_evidence")
+                self.assertEqual(pair["relation"], "not_assessed")
+                self.assertIn("unit:unknown", pair["reasons"])
+
+        case_diff = compare(m("a", "100", "110", unit="KB/s"), m("b", "50", "60", unit="kb/s"), "urn:pya:synthetic:cmp:26")
+        self.assertEqual(case_diff["verdict"], "incompatible")
+        self.assertEqual(case_diff["reasons"], ["unit:differs"])
+        self.assertEqual(case_diff["relation"], "not_assessed")
 
     def test_differing_dataset_still_reported_with_missing_version(self):
         a = m("a", "100", "110")
@@ -237,12 +257,21 @@ class RankSetTests(unittest.TestCase):
             {"unit": "requests/s"},
             {"unit": None},
             {"unit": "unknown"},
+            {"unit": "Unknown"},
+            {"unit": "UNKNOWN"},
             {"measurement_scope": "decode-only"},
             {"measurement_scope": None},
             {"measurement_scope": "unknown"},
         ):
             with self.subTest(override=override):
                 out = rank_set([m("a", "50", "60"), m("b", "100", "110", **override)], "urn:pya:synthetic:set6")
+                self.assertEqual((out["ordering"], out["ranked"]), ("withheld", None))
+        for first_unit, second_unit in (("Unknown", "Unknown"), ("Unknown", "UNKNOWN")):
+            with self.subTest(first_unit=first_unit, second_unit=second_unit):
+                out = rank_set(
+                    [m("a", "50", "60", unit=first_unit), m("b", "100", "110", unit=second_unit)],
+                    "urn:pya:synthetic:set7",
+                )
                 self.assertEqual((out["ordering"], out["ranked"]), ("withheld", None))
 
     def test_bad_set_sizes(self):
