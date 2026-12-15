@@ -235,6 +235,17 @@ class WithdrawnFieldTests(unittest.TestCase):
         for path in SERVING_PATHS:
             self.assertEqual(servable_fields(path, history.release(rid(2)), ledger), frozenset())
 
+    def test_invalid_subsets_fail_before_any_change(self):
+        history, ledger = build(1)
+        before = history.audit()
+        for fields in ([], [fid(1), fid(1)], [fid(1), fid(99)], [fid(1), []],
+                       [fid(1), {}], [fid(1)] * 10_001):
+            with self.subTest(first=fields[:2], count=len(fields)), self.assertRaises(LifecycleError):
+                history.mark(rid(1), "withdrawn", "Synthetic change", ledger, fields)
+        self.assertEqual(history.audit(), before)
+        self.assertFalse(ledger.withdrawn(fid(1)))
+        self.assertEqual(history.current(CH), rid(1))
+
     def test_field_level_mark_needs_a_withdrawal_state(self):
         history, ledger = build(2)
         with self.assertRaises(LifecycleError):
