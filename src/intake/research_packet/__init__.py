@@ -45,6 +45,9 @@ def _receipt(status: str, packet_sha: str | None, errors: list[str], **extra: An
 def _schema_error_codes(packet: dict[str, Any]) -> list[str]:
     errors = []
     for failure in _VALIDATOR.iter_errors(packet):
+        # receive() already gives missing and unknown top-level keys specific codes.
+        if not failure.absolute_path and failure.validator in ("required", "additionalProperties"):
+            continue
         if failure.validator == "required":
             # This schema uses fixed object keys and array indexes at every level.
             path = tuple(str(part) for part in failure.absolute_path)
@@ -82,8 +85,7 @@ def receive(raw: bytes, seen: MutableMapping[str, str]) -> dict[str, Any]:
             errors.append("missing_field:" + name)
     if packet.get("source_use_ref") is None:
         errors.append("missing_authority:source_use_ref")
-    if not errors:
-        errors.extend(_schema_error_codes(packet))
+    errors.extend(_schema_error_codes(packet))
     if not errors:
         paths = [f["path"] for f in packet["source"]["files"]]
         if not all(_safe_path(p) for p in paths):

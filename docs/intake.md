@@ -28,8 +28,10 @@ so the package uses an underscore.
   `missing_authority:source_use_ref`, `forged_clearance`, `unknown_field`,
   `unsafe_path`, `duplicate_path`, `oversized_archive`, `invalid_schema`,
   `invalid_bounded_json`, and `invalid_payload_size`. An omitted or null
-  source-use reference receives the same missing-authority code. Other malformed
-  field values receive `invalid_schema`. Error codes exclude submitted values.
+  source-use reference receives the same missing-authority code. The receipt
+  lists missing fields in supplied nested objects even when required top-level
+  fields are absent. Other malformed field values receive `invalid_schema`.
+  Error codes exclude submitted values.
 
 ## Synthetic example
 
