@@ -234,6 +234,8 @@ class AdmissionTests(unittest.TestCase):
             "https://",
             "https://example.invalid/has space",
             "https://example.invalid:badport/path",
+            "https://example.invalid:65536/path",
+            "https://example.invalid:" + ("9" * 5000) + "/path",
             "https://example.invalid:99999/path",
             "https://example.invalid/bad%ZZescape",
             "https://example.invalid/truncated%2",

@@ -125,8 +125,10 @@ def _valid_uri(value: Any) -> bool:
     if scheme.lower() in ("http", "https"):
         if not has_authority or not host:
             return False
-        if port and int(port) > 65535:
-            return False
+        if port:
+            digits = port.lstrip("0")
+            if len(digits) > 5 or (len(digits) == 5 and digits > "65535"):
+                return False
     return True
 
 
