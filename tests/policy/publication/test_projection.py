@@ -172,6 +172,21 @@ class ProjectionTest(unittest.TestCase):
         broken = {(U + "decision:a", "n1"): dict(NOTICE, link="http://example.invalid/x")}
         p, _ = build([field("a")], notices=broken)
         self.assertEqual(p["fields"], [])
+        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
+                         "https://example.invalid/x ", "https://example.invalid:bad/x"):
+            bad_notices = {(U + "decision:a", "n1"): dict(NOTICE, link=bad_link)}
+            with self.subTest(bad_link=bad_link):
+                p, _ = build([field("a")], notices=bad_notices)
+                self.assertEqual(p["fields"], [])
+                self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
+                with self.assertRaises(ProjectionError) as ctx:
+                    build([field("a", mandatory=True)], notices=bad_notices)
+                self.assertEqual(str(ctx.exception), "mandatory_field_withheld")
+        for blank_key in ("credit", "license", "change_indication"):
+            bad_notices = {(U + "decision:a", "n1"): dict(NOTICE, **{blank_key: "   "})}
+            with self.subTest(blank_key=blank_key):
+                p, _ = build([field("a")], notices=bad_notices)
+                self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
 
     def test_blank_notice_text_withholds_field_and_fails_schema(self):
         for key in ("credit", "license", "change_indication"):
@@ -206,6 +221,43 @@ class ProjectionTest(unittest.TestCase):
             project(record(field("a")), "carrier_pigeon", AS_OF, NOTICES, Decider([]))
         with self.assertRaises(ProjectionError):
             build([field("a", value=float("nan"))])
+        for bad_rec in (
+            {"record_id": "", "product_id": U + "product:p", "fields": [field("a")]},
+            {"record_id": "   ", "product_id": U + "product:p", "fields": [field("a")]},
+            {"record_id": U + "rec:1", "product_id": "", "fields": [field("a")]},
+            {"record_id": U + "rec:1", "product_id": None, "fields": [field("a")]},
+            record(field("")),
+            record(field("   ")),
+            record(field("a", derived_from=[{}])),
+            record(field("a", derived_from=[123])),
+            record(field("a", derived_from=[""])),
+        ):
+            with self.subTest(bad_rec=bad_rec), self.assertRaises(ProjectionError):
+                project(bad_rec, "public_web_display", AS_OF, NOTICES, Decider([]))
+        for bad_as_of in ("2026-01-01T00:00:00Z\n", "2026-02-30T99:99:99Z",
+                          "2026-02-29T00:00:00Z", "not-a-date", None):
+            with self.subTest(bad_as_of=bad_as_of), self.assertRaises(ProjectionError):
+                project(record(field("a")), "public_web_display", bad_as_of, NOTICES, Decider([]))
+        for bad_notices in (None, [], "bad"):
+            with self.subTest(bad_notices=bad_notices), self.assertRaises(ProjectionError):
+                project(record(field("a")), "public_web_display", AS_OF, bad_notices, Decider([]))
+        with self.assertRaises(ProjectionError):
+            project(record(field("a")), [], AS_OF, NOTICES, Decider([]))
+
+    def test_schema_rejects_trailing_newline_and_impossible_as_of(self):
+        valid, _ = build([field("a")])
+        self.assert_schema(valid)
+        for bad_as_of in ("2026-01-01T00:00:00Z\n", "2026-02-30T99:99:99Z",
+                          "2026-04-31T00:00:00Z", "2026-01-01T24:00:00Z"):
+            bad = dict(valid, as_of=bad_as_of)
+            with self.subTest(bad_as_of=bad_as_of):
+                self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
+        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
+                         "https://example.invalid/x\n", "http://example.invalid/x"):
+            bad = json.loads(json.dumps(valid))
+            bad["notices"][0]["link"] = bad_link
+            with self.subTest(bad_link=bad_link):
+                self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
 
 
 class NoticeSurvivalTest(unittest.TestCase):
@@ -240,8 +292,25 @@ class NoticeSurvivalTest(unittest.TestCase):
         translated["notices"][0]["change_indication"] = ""
         self.assertEqual(verify_notices(self.p, translated, translated=True),
                          ["notice_change_indication_missing"])
+        for blank in ("   ", "\t\n"):
+            translated["notices"][0]["change_indication"] = blank
+            with self.subTest(blank=blank):
+                self.assertEqual(verify_notices(self.p, translated, translated=True),
+                                 ["notice_change_indication_missing"])
         translated["notices"][0]["credit"] = "Translated credit"
         self.assertIn("notice_credit_changed", verify_notices(self.p, translated, translated=True))
+
+    def test_malformed_or_duplicate_notices_fail_closed_without_raising(self):
+        for bad_notices in ([None], ["bad"], [{"decision_id": [], "notice_id": "n1"}],
+                            [{"decision_id": U + "decision:a", "notice_id": {}}]):
+            with self.subTest(bad_notices=bad_notices):
+                self.assertEqual(verify_notices(self.p, {"notices": bad_notices}),
+                                 ["notice_entry_invalid"])
+        tampered = json.loads(json.dumps(self.p["notices"][0]))
+        tampered["credit"] = "Tampered Credit"
+        valid_dup = json.loads(json.dumps(self.p["notices"][0]))
+        self.assertEqual(verify_notices(self.p, {"notices": [tampered, valid_dup]}),
+                         ["duplicate_notice"])
 
 
 if __name__ == "__main__":

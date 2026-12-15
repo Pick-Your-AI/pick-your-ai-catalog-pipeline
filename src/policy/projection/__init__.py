@@ -23,8 +23,12 @@ Synthetic only. No real publication, right or notice is established here.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
 import gzip
 import json
+import re
+from urllib.parse import urlsplit
 
 # Draft mapping of release channel to source-use operations. Each value uses
 # only the OPERATIONS vocabulary of the CP-03.01 evaluator
@@ -43,22 +47,40 @@ CHANNEL_OPERATION = {
 NOTICE_KEYS = ("credit", "link", "license", "change_indication")
 FIELD_KEYS = {"path", "value", "sources", "derived_from", "mandatory"}
 RECORD_KEYS = {"record_id", "product_id", "fields"}
+_UTC = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 
 
 class ProjectionError(ValueError):
     """The whole record is rejected. The message is a fixed code."""
 
 
+def _non_empty_text(value):
+    return type(value) is str and bool(value.strip())
+
+
+def _check_as_of(as_of):
+    if type(as_of) is not str or not _UTC.fullmatch(as_of):
+        raise ProjectionError("as_of_invalid")
+    try:
+        datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+    except ValueError:
+        raise ProjectionError("as_of_invalid") from None
+
+
 def _shape(record):
     if type(record) is not dict or set(record) != RECORD_KEYS or type(record["fields"]) is not list:
         raise ProjectionError("record_shape_invalid")
+    if not _non_empty_text(record["record_id"]) or not _non_empty_text(record["product_id"]):
+        raise ProjectionError("record_shape_invalid")
     paths = []
     for f in record["fields"]:
-        if type(f) is not dict or set(f) != FIELD_KEYS or type(f["path"]) is not str:
+        if type(f) is not dict or set(f) != FIELD_KEYS or not _non_empty_text(f["path"]):
             raise ProjectionError("record_shape_invalid")
         if type(f["mandatory"]) is not bool or type(f["sources"]) is not list \
                 or type(f["derived_from"]) is not list:
             raise ProjectionError("record_shape_invalid")
+        if any(not _non_empty_text(d) for d in f["derived_from"]):
+            raise ProjectionError("derived_from_invalid")
         paths.append(f["path"])
     if len(paths) != len(set(paths)):
         raise ProjectionError("duplicate_field_path")
@@ -74,9 +96,21 @@ def _json_value(value):
         raise ProjectionError("value_not_json") from None
 
 
+def _https_link_ok(value):
+    if type(value) is not str or not value.startswith("https://") or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and bool(parsed.hostname)
+
+
 def _notice_ok(notice):
-    return (type(notice) is dict and all(type(notice.get(k)) is str and notice[k].strip() for k in NOTICE_KEYS)
-            and notice["link"].startswith("https://"))
+    return (type(notice) is dict
+            and all(_non_empty_text(notice.get(k)) for k in NOTICE_KEYS)
+            and _https_link_ok(notice["link"]))
 
 
 def project(record, channel, as_of, notices, decide):
@@ -85,8 +119,11 @@ def project(record, channel, as_of, notices, decide):
     ``notices`` maps (decision_id, notice_id) to a dict with credit, link,
     license and change_indication.
     """
-    if channel not in CHANNEL_OPERATION:
+    if type(channel) is not str or channel not in CHANNEL_OPERATION:
         raise ProjectionError("channel_unknown")
+    _check_as_of(as_of)
+    if not isinstance(notices, Mapping):
+        raise ProjectionError("notices_invalid")
     _shape(record)
     operations = CHANNEL_OPERATION[channel]
     verdicts = {}
@@ -168,7 +205,18 @@ def verify_notices(projection, artifact, *, translated=False):
     """Return fixed-text errors. ``artifact`` is the projection after compression, caching or translation."""
     if type(artifact) is not dict or type(artifact.get("notices")) is not list:
         return ["artifact_has_no_notices"]
-    have = {(n.get("decision_id"), n.get("notice_id")): n for n in artifact["notices"]}
+    have = {}
+    for n in artifact["notices"]:
+        if type(n) is not dict:
+            return ["notice_entry_invalid"]
+        dec_id = n.get("decision_id")
+        not_id = n.get("notice_id")
+        if type(dec_id) is not str or not dec_id or type(not_id) is not str or not not_id:
+            return ["notice_entry_invalid"]
+        key = (dec_id, not_id)
+        if key in have:
+            return ["duplicate_notice"]
+        have[key] = n
     errors = []
     for want in projection["notices"]:
         got = have.get((want["decision_id"], want["notice_id"]))
@@ -179,7 +227,7 @@ def verify_notices(projection, artifact, *, translated=False):
             if got.get(key) != want[key]:
                 errors.append(f"notice_{key}_changed")
         if translated:
-            if type(got.get("change_indication")) is not str or not got["change_indication"].strip():
+            if not _non_empty_text(got.get("change_indication")):
                 errors.append("notice_change_indication_missing")
         elif got.get("change_indication") != want["change_indication"]:
             errors.append("notice_change_indication_changed")
