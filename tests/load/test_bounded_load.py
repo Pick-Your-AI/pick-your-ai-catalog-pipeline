@@ -96,23 +96,44 @@ class AuditChainLoadTest(unittest.TestCase):
               f"{time.perf_counter() - start:.2f}s (informational)")
         self.assertEqual(chain.verify(entries, chain_id=CHAIN, expected_head=head,
                                       expected_count=chain.MAX_EVENTS), head)
-        with self.assertRaises(chain.ChainError):
+        with self.assertRaises(chain.ChainError) as ctx:
             chain.append(entries, chain_id=CHAIN, event=b'{"n":0}',
                          affected_objects={"urn:pya:synthetic:object:a": b'{"a":1}'},
                          expected_head=head, expected_count=chain.MAX_EVENTS)
+        self.assertEqual(str(ctx.exception), "Event count limit exceeded")
+        self.assertEqual(len(entries), chain.MAX_EVENTS)
+        self.assertEqual(chain.verify(entries, chain_id=CHAIN, expected_head=head,
+                                      expected_count=chain.MAX_EVENTS), head)
 
     def test_large_values_hit_the_byte_limit_not_unbounded_memory(self):
         big = b'{"x":"' + b"x" * (chain.MAX_VALUE_BYTES - 8) + b'"}'
         objects = {f"urn:pya:synthetic:object:{n}": big
                    for n in range(chain.MAX_OBJECTS)}
+        per_entry_bytes = len(b"{}") + sum(
+            len(k.encode("utf-8")) + len(v) for k, v in objects.items())
+        fit_count = chain.MAX_CHAIN_BYTES // per_entry_bytes
+        self.assertGreaterEqual(fit_count, 1)
+        self.assertLess(fit_count, chain.MAX_EVENTS)
+
         entries, head = (), HEAD0
-        with self.assertRaises(chain.ChainError):
-            for n in range(chain.MAX_EVENTS):
-                entries = chain.append(entries, chain_id=CHAIN, event=b"{}",
-                                       affected_objects=objects,
-                                       expected_head=head, expected_count=n)
-                head = entries[-1].digest
-        self.assertLess(len(entries), chain.MAX_EVENTS)
+        for n in range(fit_count):
+            entries = chain.append(entries, chain_id=CHAIN, event=b"{}",
+                                   affected_objects=objects,
+                                   expected_head=head, expected_count=n)
+            head = entries[-1].digest
+        self.assertEqual(len(entries), fit_count)
+        self.assertEqual(chain.verify(entries, chain_id=CHAIN, expected_head=head,
+                                      expected_count=fit_count), head)
+
+        prior_entries, prior_head = entries, head
+        with self.assertRaises(chain.ChainError) as ctx:
+            chain.append(entries, chain_id=CHAIN, event=b"{}",
+                         affected_objects=objects,
+                         expected_head=head, expected_count=fit_count)
+        self.assertEqual(str(ctx.exception), "Chain content limit exceeded")
+        self.assertEqual(entries, prior_entries)
+        self.assertEqual(chain.verify(entries, chain_id=CHAIN, expected_head=prior_head,
+                                      expected_count=fit_count), prior_head)
         total = sum(len(e.event) + sum(len(k) + len(v) for k, v in e.affected_objects)
                     for e in entries)
         self.assertLessEqual(total, chain.MAX_CHAIN_BYTES)
