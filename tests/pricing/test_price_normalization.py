@@ -397,6 +397,18 @@ class QuoteTests(unittest.TestCase):
         self.assertFalse(result["publication_eligible"])
         self.assertFalse(result["rights_cleared"])
 
+    def test_known_line_carries_selected_rate_lineage(self):
+        result = quote(self.facts, self.quote_request())
+        input_line, _, storage_line = result["lines"]
+        self.assertEqual(input_line["unit_price"], "2.00")
+        self.assertEqual(input_line["unit_quantity"], "1000000")
+        self.assertEqual(input_line["interval"], "per_use")
+        self.assertEqual(input_line["billable_class"], "input_tokens")
+        self.assertEqual(storage_line["unit_price"], "0.10")
+        self.assertEqual(storage_line["unit_quantity"], "1")
+        self.assertEqual(storage_line["interval"], "per_month_30_day")
+        self.assertEqual(storage_line["billable_class"], "storage")
+
     def test_missing_price_is_unknown_never_zero(self):
         request_value = self.quote_request(
             required_meters=["input_tokens", "output_tokens", "storage_gib_month", "egress_gb"],

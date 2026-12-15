@@ -43,6 +43,7 @@ Validity dates and the time window are checked first, so an expired fact does no
 - A meter with no rate, no quantity or an unknown charging interval is `unknown`, with `amount: null`. **A missing price is never zero.**
 - `complete_cost_claim` is `true` only when every required meter has a known rate, charging interval and quantity, an exact amount and evidenced rounding and minimum, and the evidence explicitly establishes that no allowance applies. An unknown allowance qualifies the line. An evidenced allowance qualifies the line until it can be applied once across all components in its scope.
 - When the claim is not complete, `total` is `null`. `known_subtotal` gives the sum of the known lines with `partial: true`. The subtotal is before any allowance that has yet to be determined or applied. `unknown_meters` and `qualified_meters` list what is missing.
+- A known line carries the selected rate's `unit_price`, `unit_quantity`, `interval` and `billable_class` beside the computed amount, so the line stays traceable to the fact it prices.
 - If the sum of the exact line amounts is itself not exact, `quote` fails closed with a fixed-text `PriceFactError`. It does not return a rounded or partial total.
 - `quote` passes `price_types` from the request to the rate selection for each meter. Without it, only list rates are used.
 - Every quote is `synthetic: true`, `publication_eligible: false`, `rights_cleared: false`. No currency conversion is done.

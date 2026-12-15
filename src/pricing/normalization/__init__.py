@@ -290,6 +290,7 @@ def _select_rate_validated(facts: list[dict], request: Mapping[str, Any]) -> dic
     return {"state": "known", "price_fact_id": fact["price_fact_id"],
             "price_type": fact["price_type"], "unit_price": fact["unit_price"],
             "unit_quantity": fact["unit_quantity"], "interval": fact["interval"],
+            "billable_class": fact["meter"]["billable_class"],
             "billing_rules": copy.deepcopy(fact["billing_rules"]),
             "evidence": dict(fact["evidence"]),
             "source_use_decision_ref": fact["source_use_decision_ref"]}
@@ -347,6 +348,10 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
     exact amount, and evidenced billing rules. Otherwise the sum of the known
     lines is labelled partial, and the unknown meters are listed.
 
+    A known line carries the selected rate's ``unit_price``, ``unit_quantity``,
+    ``interval`` and ``billable_class`` beside the computed amount, so the line
+    stays traceable to the fact it prices.
+
     ``request["price_types"]`` is passed to ``select_rate`` for every meter;
     when it is absent only list rates are used. If the sum of exact line
     amounts is not exact, the quote fails closed with ``PriceFactError``.
@@ -395,7 +400,9 @@ def quote(facts: list[dict], request: Mapping[str, Any]) -> dict:
         refs.append(rate["source_use_decision_ref"])
         line.update(state="known", amount=_text(amount), requested_quantity=quantity,
                     billable_quantity=_text(billable), price_fact_id=rate["price_fact_id"],
-                    price_type=rate["price_type"], evidence=rate["evidence"],
+                    price_type=rate["price_type"], unit_price=rate["unit_price"],
+                    unit_quantity=rate["unit_quantity"], interval=rate["interval"],
+                    billable_class=rate["billable_class"], evidence=rate["evidence"],
                     source_use_decision_ref=rate["source_use_decision_ref"],
                     qualifications=notes)
         try:
