@@ -55,8 +55,8 @@ A manifest declares, for one adapter:
 
 `manifest_errors()` also rejects duplicate scope, credential or destination
 entries within a scope, a scope that uses an undeclared credential, a destination
-that lists a credential its scope does not list, and a declared credential that
-no scope uses.
+that lists a credential its scope does not list, a destination `path_prefix`
+with an empty or `.`/`..` segment, and a declared credential that no scope uses.
 
 ## Runtime rules
 
@@ -70,11 +70,14 @@ no scope uses.
   error, a truthy non-boolean or a permit without a reference is a denial.
   Verdict reason codes that are not short plain codes are dropped.
 - **Destinations.** Only `https`, an exact allowlisted host, no user info, no
-  port, no fragment, a path inside the allowlisted prefix, and no `.` or `..`
-  segments, also when percent-encoded (each segment is decoded once; a segment
-  that decodes to `.`, `..`, or text with `/` or `\` is refused). Redirects are not followed by the transport. The runtime checks each
-  redirect target with the same rules, rechecks rights, and stops after
-  `max_redirects`.
+  port, no fragment, and a path inside the allowlisted prefix. The prefix
+  comparison runs on the percent-decoded path, with a trailing slash on
+  `path_prefix` ignored. Empty segments (`//`) are refused. Each segment is
+  decoded once and is refused when it is `.` or `..`, when it decodes to text
+  with `/` or `\`, or when its text before a `;` path parameter is `.` or `..`
+  (some origins strip `;` parameters before resolving dot segments). Redirects
+  are not followed by the transport. The runtime checks each redirect target
+  with the same rules, rechecks rights, and stops after `max_redirects`.
 - **Limits.** The runtime enforces the request, page, byte, redirect and
   observation quotas. It detects pagination loops. It passes `timeout_seconds`
   and `max_response_bytes` to the transport; the transport must enforce the

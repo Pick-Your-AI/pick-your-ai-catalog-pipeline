@@ -529,6 +529,25 @@ class RedirectTests(unittest.TestCase):
         self.assertEqual([dict(r.credentials) for r in transport.requests],
                          [{"fixture_token": SECRET}, {}])
 
+    def test_semicolon_dot_segment_redirect_is_refused(self):
+        manifest = deepcopy(MANIFEST)
+        scope = manifest["scopes"][0]
+        scope["destinations"] = [
+            {"host": "api.example.invalid", "path_prefix": "/v1", "credential_ids": ["fixture_token"]},
+            {"host": "api.example.invalid", "path_prefix": "/v1/public"},
+        ]
+        self.assertEqual(manifest_errors(manifest), [])
+        start = "https://api.example.invalid/v1/items"
+        for target in ("/v1/public/..;/admin", "/v1/public/%2e%2e;/admin"):
+            with self.subTest(target=target):
+                transport = FakeTransport({
+                    start: FetchResponse(302, location="https://api.example.invalid" + target),
+                })
+                result = run(adapter=ListAdapter([start]), transport=transport, manifest=manifest)
+                self.assertEqual(codes(result), ["destination_not_allowlisted"])
+                self.assertEqual(len(transport.requests), 1)
+                self.assertEqual(dict(transport.requests[0].credentials), {"fixture_token": SECRET})
+
     def test_redirect_chain_is_bounded(self):
         responses = {BASE: FetchResponse(302, location=BASE + "/a"),
                      BASE + "/a": FetchResponse(302, location=BASE + "/b"),

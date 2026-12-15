@@ -250,7 +250,12 @@ class _Run:
         decoded_segments = []
         for segment in parts.path.split("/"):
             decoded = unquote(segment)
-            if decoded in (".", "..") or "/" in decoded or "\\" in decoded:
+            # Refuse a dot segment also when it hides behind a ``;`` path
+            # parameter: some origins strip ``;`` parameters before resolving
+            # ``.``/``..`` (the Tomcat ``..;/`` class), so ``..;/admin`` would
+            # otherwise match the narrower prefix while reaching a broader one.
+            if (decoded.split(";", 1)[0] in (".", "..")
+                    or "/" in decoded or "\\" in decoded):
                 return None
             decoded_segments.append(decoded)
         decoded_path = "/".join(decoded_segments)
