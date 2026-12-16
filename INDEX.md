@@ -53,6 +53,7 @@ These entries were checked against main `c98d7ea` on 2026-12-16. Each schema is 
 | [Comparison qualification](docs/comparison-qualification.md), [comparison eligibility schema](schemas/comparison-eligibility.schema.json) | CP-09.04 comparison verdicts, relations, ranking scope, metric direction and display use for two synthetic measurements. Not a benchmark result or public ranking. |
 | [Release promotion](docs/releases.md) | CP-10.02 order of promotion steps for a synthetic release. Not a publisher or signer. |
 | [Evidence link inventory](docs/reconciliation/evidence-link-inventory.md) | CP-11.03 proposed evidence-link and reachability vocabulary at the draft schema boundary. |
+| [Link response classification](docs/reconciliation/link-response-classification.md) | CP191-B offline result classes, reasons and retry bounds for synthetic evidence-link responses, with code in `src/reconciliation/link_response.py`. |
 | [Source outage runbook](docs/runbooks/source-outage.md) | Synthetic scan assessment and source-health terms for CP-11.03. |
 | [Threat model](docs/security/threat-model.md), [privacy boundaries](docs/security/privacy.md), [incident runbook](docs/runbooks/security-incident.md) | CP-13.02 untrusted-source boundary and CP-13.04 privacy, abuse and disclosure terms. Drafts, not security acceptance. |
 | [Performance envelope](docs/performance-envelope.md), [capacity runbook](docs/runbooks/capacity.md) | CP-15.03 declared structural limits and how to recheck them. |
