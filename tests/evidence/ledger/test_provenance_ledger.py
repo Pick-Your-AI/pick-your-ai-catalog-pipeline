@@ -39,6 +39,7 @@ class TraversalTests(unittest.TestCase):
         self.assertEqual(len(traces), 4)
         for trace in traces:
             with self.subTest(path=trace["path"]):
+                self.assertEqual(trace["release_id"], REL)
                 self.assertTrue(trace["observations"])
                 for obs in trace["observations"]:
                     self.assertTrue(obs["source"]["source_id"].startswith(U))
@@ -140,6 +141,14 @@ class RejectionTests(unittest.TestCase):
         data = bundle()
         claim(data, 4)["basis"]["input_claim_ids"] = [SENTINEL]
         self.assert_rejected(data, "missing input claim")
+
+    def test_release_field_rejects_invalid_release_ids(self):
+        for release_id in ("offline-test-release", U, U + "a" * 142):
+            with self.subTest(release_id=release_id):
+                data = bundle()
+                data["release_fields"][0]["release_id"] = release_id
+                error = self.assert_rejected(data, "invalid synthetic release field")
+                self.assertEqual(str(error), "invalid synthetic release field")
 
     def test_release_field_with_missing_claim(self):
         data = bundle()

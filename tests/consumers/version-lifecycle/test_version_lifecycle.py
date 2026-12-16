@@ -195,8 +195,13 @@ class FailClosedInputTests(unittest.TestCase):
 
     def test_malformed_bytes_rejected(self):
         raw = fixture_bytes()
-        for bad in (
-            raw[:-2],
+        # Drop the last non-whitespace byte, not a fixed-width tail slice:
+        # raw[:-2] assumed LF and removed only the line terminator of a
+        # CRLF checkout, leaving well-formed JSON that load_matrix
+        # correctly accepts (#188).
+        truncated = raw.rstrip()[:-1]
+        for index, bad in enumerate((
+            truncated,
             b"\xff" + raw,
             raw.replace(b'"synthetic": true', b'"synthetic": true, "synthetic": true', 1),
             raw.replace(b'"releases"', b'"score": 1.5, "releases"', 1),
@@ -204,8 +209,9 @@ class FailClosedInputTests(unittest.TestCase):
             b'"SECRET-MARKER"',
             b"[" * 40 + b"]" * 40,
             b" " * 131_073,
-        ):
-            self.rejects(bad)
+        )):
+            with self.subTest(case=index):
+                self.rejects(bad)
 
     def test_non_bytes_input_rejected(self):
         with self.assertRaises(CompatibilityError):

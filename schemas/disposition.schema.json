@@ -4,13 +4,17 @@
   "title": "Synthetic offline quarantine disposition (non-authoritative)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["synthetic", "candidate_id", "revision", "attempt", "state", "causes", "next_actions", "evaluations"],
+  "required": ["synthetic", "candidate_id", "revision", "attempt", "state", "handling", "causes", "next_actions", "evaluations"],
   "properties": {
     "synthetic": {"type": "boolean", "const": true},
     "candidate_id": {"$ref": "#/$defs/id"},
     "revision": {"type": "integer", "minimum": 1},
     "attempt": {"type": "integer", "minimum": 1, "maximum": 32},
     "state": {"enum": ["quarantined", "needs_independent_review"]},
+    "handling": {
+      "enum": ["retryable", "reviewable", "excluded_until_policy_change"],
+      "description": "Proposed draft handling class derived solely from this single attempt's causes; not an applied cross-attempt policy exclusion or release decision."
+    },
     "causes": {"type": "array", "uniqueItems": true, "items": {"enum": ["malformed", "identity_ambiguous", "evidence_insufficient", "rights_unknown", "policy_denied"]}},
     "next_actions": {"type": "array", "uniqueItems": true, "items": {"enum": ["correct_and_retry", "resolve_identity", "supply_evidence", "request_rights_review", "request_policy_review"]}},
     "evaluations": {
@@ -45,7 +49,7 @@
       ]
     }
   },
-  "$comment": "Wire shape and diagnostic consistency only. Before use, runtime semantic validation must also enforce distinct evaluation identities, canonical cause/action ordering, revision monotonicity and cross-history freshness. Neither validation provides authority or proves gates ran.",
+  "$comment": "Wire shape and single-attempt diagnostic consistency only. The serialized handling value is only this attempt's proposed class from its own five gate findings, not an applied cross-attempt policy exclusion (maintained and evaluated externally by the policy gate and retained attempt history). Before use, runtime semantic validation must also enforce distinct evaluation identities, canonical cause/action ordering, revision monotonicity and cross-history freshness. Neither validation provides authority or proves gates ran.",
   "allOf": [
     {
       "if": {"properties": {"evaluations": {"items": {"properties": {"status": {"const": "pass"}}}}}},
@@ -76,6 +80,20 @@
       "if": {"properties": {"evaluations": {"contains": {"properties": {"gate": {"const": "policy"}, "status": {"enum": ["reject", "unknown"]}}}}}},
       "then": {"properties": {"causes": {"contains": {"const": "policy_denied"}}, "next_actions": {"contains": {"const": "request_policy_review"}}}},
       "else": {"properties": {"causes": {"not": {"contains": {"const": "policy_denied"}}}, "next_actions": {"not": {"contains": {"const": "request_policy_review"}}}}}
+    },
+    {
+      "if": {"properties": {"causes": {"contains": {"const": "policy_denied"}}}},
+      "then": {"properties": {"handling": {"const": "excluded_until_policy_change"}}},
+      "else": {
+        "if": {
+          "anyOf": [
+            {"properties": {"causes": {"maxItems": 0}}},
+            {"properties": {"causes": {"contains": {"enum": ["identity_ambiguous", "rights_unknown"]}}}}
+          ]
+        },
+        "then": {"properties": {"handling": {"const": "reviewable"}}},
+        "else": {"properties": {"handling": {"const": "retryable"}}}
+      }
     }
   ]
 }
