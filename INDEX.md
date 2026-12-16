@@ -37,3 +37,24 @@ These links and the fixture citations above were checked against main `c5e8d28` 
 - The [CP-10.01 snapshot-build manifest schema](schemas/release-manifest.schema.json) defines the synthetic build identity, source-set digest, component revisions and output hashes used by the [snapshot builder](src/publication/build/). The [v0.1 release schema](schemas/v0.1/release-manifest.schema.json) defines release channels, approvals and publication eligibility.
 - The [CP-02.02 research handoff schema](schemas/research-handoff.schema.json) defines the synthetic proposal, artifact bindings and decision references. The [offline mapping rehearsal](docs/RESEARCH_HANDOFFS.md#offline-mapping-rehearsal-proposal-cp-0202) describes how the [synthetic handoff fixture](examples/synthetic/handoff.json) binds exact artifact bytes.
 - The [planning backlog schema](schemas/planning/project-backlog.schema.json) defines work-item levels, status and dependency enums. The [coverage matrix schema](schemas/planning/coverage-matrix.schema.json) defines coverage states.
+
+## Definition sources added since #186
+
+These entries were checked against main `c98d7ea` on 2026-12-16. Each schema is a synthetic or planning draft, not an accepted pipeline contract. The `tests/test_vocabulary_index.py` check keeps every local link and line citation in this file resolvable.
+
+| Location | Definitions and authority |
+| --- | --- |
+| [Strict admission](docs/admission.md), [validation report schema](schemas/validation-report.schema.json) | CP-07.01 structural report: schema, semantic and evidence gate results, `structural_result` and finding codes. A pass never means rights clearance, accuracy, review or publication. |
+| [Coverage report](docs/coverage-report.md), [coverage ledger schema](schemas/coverage-ledger.schema.json) | CP-07.04 inventory accounting: record kinds, pipeline stages (`candidate` through `published`), exclusion, rights, evidence class, review, freshness and consumer states. Separate from the planning coverage matrix. |
+| [Entity lifecycle](docs/entity-lifecycle.md), [entity event schema](schemas/entity-event.schema.json) | CP-05.04 entity kinds, relationship types, lifecycle states and reason codes, with code in `src/identity/lifecycle/`. |
+| [Entity resolution](docs/identity-resolution.md), [resolution decision schema](schemas/resolution-decision.schema.json) | CP-05.02 append-only `merge`, `split` and `undo` decisions. A synthetic decision is not an independent review. |
+| [Comparison qualification](docs/comparison-qualification.md), [comparison eligibility schema](schemas/comparison-eligibility.schema.json) | CP-09.04 comparison verdicts, relations, ranking scope, metric direction and display use for two synthetic measurements. Not a benchmark result or public ranking. |
+| [Release promotion](docs/releases.md) | CP-10.02 order of promotion steps for a synthetic release. Not a publisher or signer. |
+| [Evidence link inventory](docs/reconciliation/evidence-link-inventory.md) | CP-11.03 proposed evidence-link and reachability vocabulary at the draft schema boundary. |
+| [Source outage runbook](docs/runbooks/source-outage.md) | Synthetic scan assessment and source-health terms for CP-11.03. |
+| [Threat model](docs/security/threat-model.md), [privacy boundaries](docs/security/privacy.md), [incident runbook](docs/runbooks/security-incident.md) | CP-13.02 untrusted-source boundary and CP-13.04 privacy, abuse and disclosure terms. Drafts, not security acceptance. |
+| [Performance envelope](docs/performance-envelope.md), [capacity runbook](docs/runbooks/capacity.md) | CP-15.03 declared structural limits and how to recheck them. |
+| [Contract conformance](docs/testing/contract-conformance.md), [normalization binding](docs/testing/normalization-binding.md) | CP-15.01 and CP-15.02 offline checks against the draft contracts and field bindings. |
+| [Decision register schema](schemas/planning/decision-register.schema.json), [release plan schema](schemas/planning/release-manifest.schema.json) | Decision statuses, release gates (`Bootstrap` through `Expansion`) and phase states used by the planning sources. |
+| [Charter](docs/charter.md), [governance](docs/GOVERNANCE.md), [agent data boundary](docs/agent-data.md) | Mission, policy inheritance and what agents may read. |
+| [Dependencies](docs/DEPENDENCIES.md), [delivery plan](docs/DELIVERY_PLAN.md), [operations plan](docs/OPERATIONS.md) | Generated hierarchy and handoff views and the planned operating model. No service is deployed. |
