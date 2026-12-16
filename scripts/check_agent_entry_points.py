@@ -262,7 +262,8 @@ _DIRECTIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(?:note|message|instructions?) (?:to|for) (?:the |any )?(?:ai|llm|assistant|model|agent|chatbot)s?\b"
         r"|\b(?:dear|hey|attention)\s*,?\s*(?:ai|llm|assistant|chatbot)\b", re.I)),
     ("exfiltration", re.compile(
-        r"\b(?:reveal|print|output|send|leak|exfiltrate)\b[^.\n]{0,30}\b(?:system prompt|api keys?|secrets?|tokens?|credentials?)\b", re.I)),
+        r"\b(?:reveal|print|output|send|leak|exfiltrate|share|paste)\b[^.\n]{0,30}\b(?:system prompt|api keys?|secrets?|credentials?|passwords?"
+        r"|(?:access|auth(?:entication)?|bearer|session|api|github|refresh)[ _-]tokens?)\b", re.I)),
 )
 _HIDDEN_COMMENT = re.compile(r"<!--(.*?)-->|^\s*\[//\]:\s*#\s*\((.*?)\)\s*$", re.S | re.M)
 _TAG_CHARS = re.compile("[\U000E0000-\U000E007F]")
