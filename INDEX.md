@@ -24,6 +24,16 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [CES qualification](docs/pilots/ces-2027-source-qualification.md) | Dated source-specific no-fit evidence; not a feed approval. |
 | [Glossary](GLOSSARY.md), [roadmap](ROADMAP.md), [agent entry point](llms.txt) | Local vocabulary reading guide, milestone rollup and agent-readable navigation. |
 
-The [agent-extracted report](https://github.com/Pick-Your-AI/Knowledge-Base/issues/5#issuecomment-7499794377) is a discovery aid. The record-kind and evidence-axis entries checked here match the cited draft schemas. Its summary of synthetic identifiers is too broad: the record schema uses `urn:pya:synthetic:*` examples, while the evidence-assessment schema uses `synthetic:*`. Keep namespace checks specific to each schema.
+The [agent-extracted report](https://github.com/Pick-Your-AI/Knowledge-Base/issues/5#issuecomment-7499794377) is a discovery aid. The record-kind and evidence-axis entries checked here match the cited draft schemas. The v0.1 record examples use `urn:pya:synthetic:*` identifiers. The evidence-assessment schema uses `synthetic:*` identifiers. The [glossary](GLOSSARY.md) records proposed `term.*` bindings.
+
+Use the [model fixture](examples/synthetic-model.json#L12) for `spec.context_tokens`, the [hardware fixture](examples/synthetic-hardware.json#L12) and its [unit field](examples/synthetic-hardware.json#L33) for `spec.memory_gib` and `GiB`, and the [paper fixture](examples/synthetic-paper.json#L12) for `metadata.title`. The [hardware fixture's unknown claim](examples/synthetic-hardware.json#L37-L39) shows `evidence.independent_result`.
 
 [PR #125](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/125) at `cfd8e46e57da3c4911669ca26ca80e8141c8d15f` supplies the existing shared-vocabulary proposal and draft hand-back, stacked on [#116](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/pull/116). Its directory crosswalk paths are proposed branch content, not main-branch definitions. Follow that proposal for modality, dataset category and billing mappings; this foundation does not duplicate or accept those rules.
+
+## Additional definition sources
+
+These links and the fixture citations above were checked against main `c5e8d28` on 2026-12-12.
+
+- The [CP-10.01 snapshot-build manifest schema](schemas/release-manifest.schema.json) defines the synthetic build identity, source-set digest, component revisions and output hashes used by the [snapshot builder](src/publication/build/). The [v0.1 release schema](schemas/v0.1/release-manifest.schema.json) defines release channels, approvals and publication eligibility.
+- The [CP-02.02 research handoff schema](schemas/research-handoff.schema.json) defines the synthetic proposal, artifact bindings and decision references. The [offline mapping rehearsal](docs/RESEARCH_HANDOFFS.md#offline-mapping-rehearsal-proposal-cp-0202) describes how the [synthetic handoff fixture](examples/synthetic/handoff.json) binds exact artifact bytes.
+- The [planning backlog schema](schemas/planning/project-backlog.schema.json) defines work-item levels, status and dependency enums. The [coverage matrix schema](schemas/planning/coverage-matrix.schema.json) defines coverage states.
