@@ -15,6 +15,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Changes](docs/source-change-classification.md), [change schema](schemas/change-set.schema.json) | Source/normalizer changes, exact prices and review routes. |
 | [Delivery](docs/change-delivery.md), [feed schema](schemas/catalog-change-feed.schema.json) | Release, correction and mandatory withdrawal events. |
 | [Consumer compatibility](docs/support-policy.md), [matrix schema](schemas/v0.1/consumer-compatibility.schema.json) | Synthetic CP-12.04 draft: per-client compatibility outcomes; all-client support is always denied. |
+| [Access model](docs/security/access-model.md), [service role schema](schemas/service-role.schema.json) | Draft service roles, grants and redaction; deny by default. |
 | [Artifact delivery](docs/artifact-delivery.md), [delivery index schema](schemas/delivery-index.schema.json) | Exact-version index, hash and range checks; no pointer or mirror. |
 | [Environment contract](docs/environment-contract.md) | Draft synthetic environment configuration checks; production is refused while D-010 and D-015 are open. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
