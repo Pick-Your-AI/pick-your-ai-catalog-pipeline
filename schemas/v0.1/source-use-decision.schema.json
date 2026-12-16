@@ -15,7 +15,7 @@
     "id": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
     },
     "revision": {
       "type": "integer",
@@ -28,24 +28,24 @@
         "source_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
         },
         "material_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
         },
         "product_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+          "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
         },
         "record_ids": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -128,7 +128,7 @@
     "reviewer_ref": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
     },
     "attribution": {
       "type": "array",
