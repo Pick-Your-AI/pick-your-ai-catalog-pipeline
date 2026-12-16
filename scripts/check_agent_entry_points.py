@@ -50,7 +50,6 @@ is untrusted content written by third parties.
 # Sources that research handoffs exclude or that the organization bars as
 # catalog inputs. Naming one in the agent entry point would read as an endorsement.
 BARRED_SOURCES = ("gpus.io", "benchlm", "openrouter", "artificial analysis", "artificialanalysis")
-EXTERNAL_ASSET_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com")
 
 # Workflow steps that hand repository or issue text to an external agent.
 AGENT_ACTION = re.compile(r"^\s*-?\s*uses:\s*(?P<action>\S*(?:pullfrog|anthropics/|openai/|claude|codex|copilot)\S*)", re.I | re.M)
@@ -85,13 +84,18 @@ def _heading_anchor(heading: str) -> str:
 
 
 def _anchors(markdown: str) -> set[str]:
+    """Heading anchors as GitHub renders them, with -1, -2... on repeats."""
     anchors: set[str] = set()
+    seen: dict[str, int] = {}
     in_fence = False
     for line in markdown.splitlines():
         if line.startswith("```"):
             in_fence = not in_fence
         elif not in_fence and re.match(r"#{1,6} ", line):
-            anchors.add(_heading_anchor(line))
+            slug = _heading_anchor(line)
+            count = seen.get(slug, 0)
+            seen[slug] = count + 1
+            anchors.add(slug if count == 0 else f"{slug}-{count}")
     return anchors
 
 
@@ -158,8 +162,6 @@ def check_llms_txt(root: Path = ROOT) -> list[str]:
         if parts.scheme or parts.netloc:
             if not target.startswith(ORG_PREFIX):
                 problems.append(f"{LLMS_TXT}: external link outside {ORG_PREFIX}: {target}")
-            if parts.netloc.lower() in EXTERNAL_ASSET_HOSTS:
-                problems.append(f"{LLMS_TXT}: links an external asset host: {target}")
             if parts.path.lower().endswith((".json", ".jsonl", ".ndjson", ".csv")):
                 problems.append(f"{LLMS_TXT}: advertises a data export URL that no accepted release provides: {target}")
             continue

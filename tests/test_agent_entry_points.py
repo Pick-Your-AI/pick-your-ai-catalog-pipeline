@@ -98,6 +98,16 @@ class LlmsTxtTests(unittest.TestCase):
             edit(root / "docs/agent-data.md", "## Shared inoculation block", "## Inoculation")
             self.assertProblem(root, "anchor #shared-inoculation-block not found")
 
+    def test_repeated_heading_anchors_follow_github_numbering(self):
+        self.assertEqual(checks._anchors("# A\n## Notes\n```\n## Notes\n```\n## Notes\n## Notes\n"),
+                         {"a", "notes", "notes-1", "notes-2"})
+        with RepositoryCopy() as root:
+            edit(root / "llms.txt", "(docs/agent-data.md#shared-inoculation-block)",
+                 "(docs/agent-data.md#shared-inoculation-block-1)")
+            self.assertProblem(root, "anchor #shared-inoculation-block-1 not found")
+            edit(root / "docs/agent-data.md", "\nFor this repository,", "\n## Shared inoculation block\n\nFor this repository,")
+            self.assertNotIn("anchor", " ".join(checks.check_llms_txt(root)))
+
     def test_link_outside_the_organization_is_reported(self):
         with RepositoryCopy() as root:
             edit(root / "llms.txt", "https://github.com/Pick-Your-AI/Knowledge-Base/issues/10",
