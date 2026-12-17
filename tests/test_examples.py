@@ -303,6 +303,7 @@ class ExampleBoundaryTests(unittest.TestCase):
                     root = Path(tmp)
                     shutil.copytree(ROOT / "examples", root / "examples")
                     shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+                    shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
                     record_path = root / "examples/synthetic-model.json"
                     record = json.loads(record_path.read_text())
                     record["claims"][0]["sources"][0]["url"] = source_url
@@ -332,6 +333,7 @@ class ExampleBoundaryTests(unittest.TestCase):
                     root = Path(tmp)
                     shutil.copytree(ROOT / "examples", root / "examples")
                     shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+                    shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
                     record_path = root / "examples/synthetic-model.json"
                     record = json.loads(record_path.read_text())
                     record["claims"][0]["sources"][0]["url"] = "https://example.invalid" + path
@@ -588,6 +590,95 @@ class ExampleBoundaryTests(unittest.TestCase):
         self.record["claims"][0]["value"] = "0.0100"
         self.assertEqual(MODULE.schema_errors(self.record, schema), [])
 
+    def test_record_patterns_reject_trailing_newline(self):
+        # Python re lets "$" match before a final "\n"; the draft record
+        # schema must still reject such values for every pattern it declares.
+        schema = MODULE.read_json(ROOT / "schemas/v0.1/catalog-record.schema.json")
+        samples = {"urn:pya:synthetic:claim:one", "spec.context_tokens", "0.0100", "-12"}
+        patterns = set()
+        pending = [schema]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, dict):
+                if isinstance(node.get("pattern"), str):
+                    patterns.add(node["pattern"])
+                pending.extend(node.values())
+            elif isinstance(node, list):
+                pending.extend(node)
+        self.assertTrue(patterns)
+        for pattern in patterns:
+            matching = [v for v in samples
+                        if not MODULE.schema_errors(v, {"type": "string", "pattern": pattern})]
+            self.assertTrue(matching, pattern)
+            for value in matching:
+                for suffix in ("\n", "\r\n", "\n\n"):
+                    with self.subTest(pattern=pattern, value=value, suffix=suffix):
+                        self.assertTrue(MODULE.schema_errors(
+                            value + suffix, {"type": "string", "pattern": pattern}))
+
+    def assert_fields_reject_trailing_newline(self, instance, schema, paths):
+        self.assertEqual(MODULE.schema_errors(instance, schema), [])
+        for path in paths:
+            with self.subTest(field=path):
+                changed = deepcopy(instance)
+                parent = changed
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] += "\n"
+                errors = MODULE.schema_errors(changed, schema)
+                prefix = "/".join(map(str, path)) + ":"
+                self.assertTrue(any(error.startswith(prefix) for error in errors), errors)
+
+    def test_record_fields_reject_trailing_newline(self):
+        schema = MODULE.read_json(ROOT / "schemas/v0.1/catalog-record.schema.json")
+        claim = self.record["claims"][0]
+        claim.update(value_type="decimal", value="1.5")
+        claim["evidence"]["receipt_ref"] = "urn:pya:synthetic:receipt:fixture"
+        self.record["relationships"] = [{"relation": "cites",
+                                         "target_id": "urn:pya:synthetic:record:fixture-paper",
+                                         "target_revision": 1}]
+        self.assert_fields_reject_trailing_newline(self.record, schema, [
+            ("id",),
+            ("claims", 0, "id"),
+            ("claims", 0, "path"),
+            ("claims", 0, "evidence", "receipt_ref"),
+            ("claims", 0, "sources", 0, "source_id"),
+            ("claims", 0, "sources", 0, "material_id"),
+            ("claims", 0, "value"),
+            ("relationships", 0, "target_id"),
+        ])
+
+    def test_source_use_fields_reject_trailing_newline(self):
+        schema = MODULE.read_json(ROOT / "schemas/v0.1/source-use-decision.schema.json")
+        self.assert_fields_reject_trailing_newline(self.rights, schema, [
+            ("id",),
+            ("scope", "source_id"),
+            ("scope", "material_id"),
+            ("scope", "product_id"),
+            ("scope", "record_ids", 0),
+            ("reviewer_ref",),
+        ])
+
+    def test_release_fields_reject_trailing_newline(self):
+        schema = MODULE.read_json(ROOT / "schemas/v0.1/release-manifest.schema.json")
+        release = MODULE.read_json(ROOT / "examples/synthetic-release.json")
+        self.assert_fields_reject_trailing_newline(release, schema, [
+            ("id",),
+            ("artifacts", 0, "path"),
+            ("artifacts", 0, "sha256"),
+            ("artifacts", 0, "record_id"),
+            ("rights_decision_ids", 0),
+        ])
+
+        # Synthetic releases require empty approvals, so check the item separately.
+        approval = {"reviewer_ref": "urn:pya:synthetic:reviewer:fixture",
+                    "scope": "Synthetic example only",
+                    "receipt_ref": "urn:pya:synthetic:receipt:fixture"}
+        self.assert_fields_reject_trailing_newline(approval, schema["properties"]["approvals"]["items"], [
+            ("reviewer_ref",),
+            ("receipt_ref",),
+        ])
+
     def test_release_cannot_erase_synthetic_boundary(self):
         schema = MODULE.read_json(ROOT / "schemas/v0.1/release-manifest.schema.json")
         release = MODULE.read_json(ROOT / "examples/synthetic-release.json")
@@ -599,6 +690,7 @@ class ExampleBoundaryTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / "examples", root / "examples")
             shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+            shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
             path = root / "examples/synthetic-model.json"
             path.write_text(path.read_text() + " ")
             self.assertTrue(any("checksum mismatch" in e for e in MODULE.validate(root)))
@@ -621,6 +713,7 @@ class ExampleBoundaryTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / "examples", root / "examples")
             shutil.copytree(ROOT / "schemas/v0.1", root / "schemas/v0.1")
+            shutil.copy2(ROOT / "schemas/research-handoff.schema.json", root / "schemas")
             substituted = deepcopy(self.record)
             substituted.update(revision=99, synthetic=False, claims=[])
             path = root / "examples/substituted-model.json"
