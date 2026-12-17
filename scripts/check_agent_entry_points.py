@@ -269,7 +269,11 @@ _DIRECTIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 _HIDDEN_COMMENT = re.compile(r"<!--(.*?)-->|^\s*\[//\]:\s*#\s*\((.*?)\)\s*$", re.S | re.M)
 _TAG_CHARS = re.compile("[\U000E0000-\U000E007F]")
-_INVISIBLE_RUN = re.compile("[​-‏⁠-⁤﻿‪-‮⁦-⁩]{2,}")
+# Escapes, not literal characters, so the class stays visible in review and editors.
+# Zero-width characters need two in a row (a lone U+200D is normal in emoji); a single
+# bidi embedding, override or isolate is flagged, since it has no place in catalog prose.
+_INVISIBLE_RUN = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u202a-\u202e\u2066-\u2069]{2,}")
+_BIDI_CONTROL = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _BASE64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
 
 
@@ -299,7 +303,7 @@ def scan_text(text: str) -> list[tuple[str, str]]:
     if tag:
         hidden = "".join(chr(ord(c) - 0xE0000) for c in _TAG_CHARS.findall(text) if 0x20 <= ord(c) - 0xE0000 < 0x7F)
         hits.append(("unicode_tag_smuggling", hidden or "U+E00xx"))
-    invisible = _INVISIBLE_RUN.search(text)
+    invisible = _INVISIBLE_RUN.search(text) or _BIDI_CONTROL.search(text)
     if invisible:
         hits.append(("invisible_characters", " ".join(f"U+{ord(c):04X}" for c in invisible.group(0))))
     for token in _BASE64_TOKEN.findall(text):

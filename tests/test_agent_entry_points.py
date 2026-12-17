@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import unicodedata
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,6 +207,22 @@ class PreFilterTests(unittest.TestCase):
         for case in CASES["clean"]:
             with self.subTest(case=case["id"]):
                 self.assertEqual(checks.scan_text(case["text"]), [])
+
+    def test_single_bidi_control_is_flagged_but_lone_joiner_is_not(self):
+        # "Trojan Source": one override between visible text and a later pop.
+        found = checks.scan_text("a\u202ebc\u202cd")
+        self.assertEqual([c for c, _ in found], ["invisible_characters"])
+        self.assertEqual(found[0][1], "U+202E")
+        for control in ("\u202a", "\u202b", "\u202c", "\u202d", "\u2066", "\u2067", "\u2068", "\u2069"):
+            with self.subTest(control=f"U+{ord(control):04X}"):
+                self.assertEqual([c for c, _ in checks.scan_text(f"x{control}y")], ["invisible_characters"])
+        # A lone zero-width joiner is normal inside emoji sequences.
+        self.assertEqual(checks.scan_text("Team \U0001F469\u200d\U0001F4BB notes"), [])
+
+    def test_checker_source_holds_no_literal_invisible_characters(self):
+        source = (ROOT / "scripts/check_agent_entry_points.py").read_text(encoding="utf-8")
+        hidden = [f"U+{ord(c):04X}" for c in source if unicodedata.category(c) == "Cf"]
+        self.assertEqual(hidden, [])
 
     def test_smuggled_tag_text_is_decoded_for_the_reviewer(self):
         case = next(c for c in CASES["flagged"] if c["category"] == "unicode_tag_smuggling")
