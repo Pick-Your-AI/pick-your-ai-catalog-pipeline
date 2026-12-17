@@ -156,7 +156,8 @@ def registry_errors(registry):
                     errors.append("decision expires before it is effective")
         except ValueError:
             errors.append("invalid timestamp")
-        if registry["synthetic"] is True and (
+        if (registry["synthetic"] is True
+                or registry["registry_id"].startswith(SYNTHETIC_PREFIX)) and (
                 decision["synthetic"] is not True
                 or not decision["id"].startswith(SYNTHETIC_PREFIX)):
             errors.append("synthetic registry holds a decision not marked synthetic")

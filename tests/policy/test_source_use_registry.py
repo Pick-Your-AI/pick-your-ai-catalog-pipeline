@@ -289,6 +289,16 @@ class ProductionBoundaryTests(unittest.TestCase):
                 verdict = evaluate(reg, request([field("identity.name", ALPHA)], production=True))
                 self.assertEqual(verdict.reasons, ("field[0]:synthetic_decision_in_production",))
 
+    def test_synthetic_registry_id_with_forged_flag_rejects_non_synthetic_decisions(self):
+        reg = registry()
+        self.assertTrue(reg["registry_id"].startswith(SYN))
+        reg["synthetic"] = False
+        for item in reg["decisions"]:
+            item["synthetic"] = False
+        self.assertIn("synthetic registry holds a decision not marked synthetic", registry_errors(reg))
+        verdict = evaluate(reg, request([field("identity.name", ALPHA)], production=True))
+        self.assertFalse(verdict.allowed)
+
     def test_synthetic_urn_prefixes_in_forged_production_inputs_are_denied(self):
         reg = registry()
         reg["synthetic"] = False
