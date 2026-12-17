@@ -4,13 +4,15 @@ This is a **proposed offline contract only**. It is partial work for [#61](https
 
 ## What the draft matrix records
 
-`schemas/v0.1/consumer-compatibility.schema.json` describes one compatibility matrix:
+`schemas/consumer-compatibility.schema.json` describes one compatibility matrix:
 
 - **Releases.** Each release has a synthetic ID, a contract version, the fields it supplies, the fields every reader must understand (`mandatory_fields`) and the allowed values of each enumerated field.
 - **Consumer versions.** Each row is one website, Apple or Android version. It lists the contract versions it accepts, the fields it can read, the fields it needs, and the enumerated values it knows.
 - **Receiving evidence.** The only evidence kind is `synthetic_rehearsal`. `receiving_acceptance` can only be `unknown`, with a reason. There is no field for an owner receipt, an approval or an all-client support flag.
 - **Unsupported paths.** Each entry names a consumer, a field path and a reason. `owner_decision` can only be `unknown`.
 - **Publication channel.** `status` is always `awaiting_decision` and points to decision D-012. This draft does not choose between authenticated v1 reads, a public mirror or a new version for current aliases.
+
+The draft now uses the path specified by #61. Local schema registries should replace the old v0.1 location with `https://example.invalid/pick-your-ai/schemas/consumer-compatibility.schema.json`. The matrix payload version and the release versions it describes are unchanged.
 
 The fixture is `tests/consumers/version-lifecycle/fixtures/synthetic-compatibility-matrix.json`. It is synthetic. It stays under `tests/` so that it does not change the example registry in `scripts/validate_examples.py`. The binding of a release to exact manifest and artifact bytes belongs to the CP-12.01 consumer packet ([#58](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/58)), not to this matrix.
 

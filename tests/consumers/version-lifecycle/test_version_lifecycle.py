@@ -8,7 +8,11 @@ import json
 from pathlib import Path
 import unittest
 
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
 from src.consumer_compatibility import (
+    SCHEMA_PATH,
     INCOMPATIBLE,
     REHEARSAL,
     UNVERIFIED,
@@ -35,6 +39,28 @@ def fixture() -> dict:
 
 def encode(matrix: dict) -> bytes:
     return json.dumps(matrix).encode("utf-8")
+
+
+class DraftSchemaTests(unittest.TestCase):
+    def test_matrix_resolves_offline_at_the_planned_schema_uri(self):
+        root = Path(__file__).resolve().parents[3]
+        relative = "schemas/consumer-compatibility.schema.json"
+        self.assertEqual(SCHEMA_PATH, root / relative)
+        schema = json.loads(SCHEMA_PATH.read_bytes())
+        resource = Resource.from_contents(schema)
+        registry = Registry().with_resource(resource.id(), resource)
+        validator = Draft202012Validator(
+            {"$ref": "https://example.invalid/pick-your-ai/" + relative}, registry=registry)
+
+        sample = fixture()
+        validator.validate(sample)
+        for change in ({"schema_version": "unknown"}, {"synthetic": False},
+                       {"id": "urn:pya:synthetic:matrix" + "\n"}):
+            with self.subTest(change=change):
+                invalid = {**sample, **change}
+                self.assertFalse(validator.is_valid(invalid))
+                with self.assertRaises(CompatibilityError):
+                    load_matrix(encode(invalid))
 
 
 class MixedClientTests(unittest.TestCase):
