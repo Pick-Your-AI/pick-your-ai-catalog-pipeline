@@ -15,6 +15,12 @@ All initial examples are synthetic and use fictional identities and reserved
 decisions, review receipts, signatures and consumer approvals require the future
 implementation work and accepted authority in the backlog.
 
+`source-use-decision.schema.json` (top level) is the separately versioned
+CP-03.01 source-and-use decision registry draft,
+`catalog-pipeline-source-use-registry-draft-0.1.0`. Schema validity grants
+nothing; the deny-by-default evaluator in `src/policy/source_use.py` decides.
+See [docs/source-governance.md](../docs/source-governance.md).
+
 `planning/` validates repository planning files, not catalog records. A Project
 field such as Evidence Confidence is a summary of a work item and is not the
 claim-level evidence grade in the catalog contract.
