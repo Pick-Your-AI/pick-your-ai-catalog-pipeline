@@ -26,6 +26,18 @@ class ChainError(ValueError):
     """Invalid, oversized or checkpoint-inconsistent audit data."""
 
 
+class _Snapshot(tuple):
+    """Immutable snapshot that ``append`` built and fully verified.
+
+    It is an ordinary tuple of entries. ``append`` also records the checkpoint
+    (chain ID, head, count) and the aggregate byte total it proved for these
+    exact entries, so the next ``append`` with the same checkpoint does not
+    re-verify the whole prior chain. ``verify`` never uses this record.
+    """
+
+    _proof: tuple[str, str, int, int]
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     chain_id: str
@@ -125,6 +137,13 @@ def _entry_digest(entry: Entry) -> str:
     })
 
 
+def _checkpoint(chain_id, expected_head, expected_count) -> None:
+    _identifier(chain_id)
+    _digest(expected_head)
+    if type(expected_count) is not int or not 0 <= expected_count <= MAX_EVENTS:
+        raise ChainError("Invalid expected count")
+
+
 def verify(entries: tuple[Entry, ...], *, chain_id: str,
            expected_head: str, expected_count: int) -> str:
     """Verify an entire snapshot against REQUIRED externally trusted values.
@@ -132,11 +151,13 @@ def verify(entries: tuple[Entry, ...], *, chain_id: str,
     Returns the verified head. Supplying a head/count recomputed from untrusted
     entries proves only internal consistency, never authenticity or authority.
     """
-    _identifier(chain_id)
-    _digest(expected_head)
-    if type(expected_count) is not int or not 0 <= expected_count <= MAX_EVENTS:
-        raise ChainError("Invalid expected count")
-    if type(entries) is not tuple or len(entries) != expected_count:
+    return _verify(entries, chain_id, expected_head, expected_count)[0]
+
+
+def _verify(entries, chain_id, expected_head, expected_count) -> tuple[str, int]:
+    """Fully verify a snapshot; return its head and aggregate content bytes."""
+    _checkpoint(chain_id, expected_head, expected_count)
+    if type(entries) not in (tuple, _Snapshot) or len(entries) != expected_count:
         raise ChainError("Snapshot count differs from trusted checkpoint")
     previous = empty_head(chain_id)
     total_bytes = 0
@@ -173,7 +194,7 @@ def verify(entries: tuple[Entry, ...], *, chain_id: str,
         previous = entry.digest
     if previous != expected_head:
         raise ChainError("Head differs from trusted checkpoint")
-    return previous
+    return previous, total_bytes
 
 
 def append(entries: tuple[Entry, ...], *, chain_id: str, event: bytes,
@@ -183,9 +204,20 @@ def append(entries: tuple[Entry, ...], *, chain_id: str, event: bytes,
 
     The caller must retain the new head/count through its separately trusted
     checkpoint mechanism. Returning bytes/hashes grants no decision authority.
+
+    A snapshot that this function returned was fully verified when it was
+    built and cannot change. When it is passed back with the same checkpoint,
+    the prior chain is not verified again, so building a chain one event at a
+    time costs constant hashing and JSON work per event. Any other snapshot
+    (a plain tuple, or a different checkpoint) gets the full ``verify`` path.
     """
-    verify(entries, chain_id=chain_id, expected_head=expected_head,
-           expected_count=expected_count)
+    _checkpoint(chain_id, expected_head, expected_count)
+    proof = getattr(entries, "_proof", None) if type(entries) is _Snapshot else None
+    if (proof is not None and proof[:3] == (chain_id, expected_head, expected_count)
+            and proof[3] <= MAX_CHAIN_BYTES):
+        total_bytes = proof[3]
+    else:
+        _, total_bytes = _verify(entries, chain_id, expected_head, expected_count)
     if expected_count == MAX_EVENTS:
         raise ChainError("Event count limit exceeded")
     _json_bytes(event)
@@ -196,11 +228,14 @@ def append(entries: tuple[Entry, ...], *, chain_id: str, event: bytes,
     objects = tuple(sorted(affected_objects.items()))
     for _, value in objects:
         _json_bytes(value)
+    # Enforce the same aggregate bound that verify applies to received data.
+    total_bytes += len(event) + sum(len(key.encode("utf-8")) + len(value)
+                                    for key, value in objects)
+    if total_bytes > MAX_CHAIN_BYTES:
+        raise ChainError("Chain content limit exceeded")
     pending = Entry(chain_id, expected_count + 1, expected_head, event, objects, "")
     entry = Entry(pending.chain_id, pending.sequence, pending.previous_digest,
                   pending.event, pending.affected_objects, _entry_digest(pending))
-    result = entries + (entry,)
-    # Enforce aggregate bounds on the same path used to verify received data.
-    verify(result, chain_id=chain_id, expected_head=entry.digest,
-           expected_count=expected_count + 1)
+    result = _Snapshot((*entries, entry))
+    result._proof = (chain_id, entry.digest, expected_count + 1, total_bytes)
     return result
