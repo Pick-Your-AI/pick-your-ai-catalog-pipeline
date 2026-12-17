@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pya:catalog:validation-report-draft:0.1",
+  "title": "Synthetic structural validation report (non-authoritative draft, CP-07.01)",
+  "description": "A pass means the record shape and local checks passed. It never means rights clearance, source accuracy, review or publication. Findings carry codes and structural paths only, never submitted values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "catalog_authority", "publication_eligible", "wire_version", "gates", "structural_result", "findings", "findings_truncated"],
+  "properties": {
+    "schema_version": {"const": "validation-report-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "catalog_authority": {"const": "none"},
+    "publication_eligible": {"const": false},
+    "wire_version": {"type": "string", "maxLength": 64},
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "semantic", "evidence", "rights", "acceptance"],
+      "properties": {
+        "schema": {"enum": ["pass", "fail"]},
+        "semantic": {"enum": ["pass", "fail", "unknown", "not_evaluated"]},
+        "evidence": {"enum": ["pass", "fail", "not_evaluated"]},
+        "rights": {"const": "not_evaluated"},
+        "acceptance": {"const": "not_evaluated"}
+      }
+    },
+    "structural_result": {"enum": ["pass", "fail"]},
+    "findings": {
+      "type": "array",
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "code", "path"],
+        "properties": {
+          "gate": {"enum": ["schema", "semantic", "evidence"]},
+          "code": {"type": "string", "pattern": "^[a-z0-9_]{1,64}$(?![\\s\\S])"},
+          "path": {"type": "string", "maxLength": 256}
+        }
+      }
+    },
+    "findings_truncated": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"structural_result": {"const": "pass"}}, "required": ["structural_result"]},
+      "then": {
+        "properties": {
+          "gates": {"properties": {"schema": {"const": "pass"}, "semantic": {"const": "pass"}, "evidence": {"const": "pass"}}},
+          "findings": {"maxItems": 0},
+          "findings_truncated": {"const": false}
+        }
+      },
+      "else": {
+        "not": {
+          "properties": {
+            "gates": {
+              "properties": {
+                "schema": {"const": "pass"},
+                "semantic": {"const": "pass"},
+                "evidence": {"const": "pass"}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"schema": {"const": "fail"}}}}},
+      "then": {
+        "properties": {
+          "gates": {"properties": {"semantic": {"const": "not_evaluated"}, "evidence": {"const": "not_evaluated"}}},
+          "findings": {"contains": {"properties": {"gate": {"const": "schema"}}}}
+        }
+      },
+      "else": {
+        "properties": {
+          "gates": {
+            "properties": {
+              "semantic": {"enum": ["pass", "fail", "unknown"]},
+              "evidence": {"enum": ["pass", "fail"]}
+            }
+          },
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "schema"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"semantic": {"enum": ["pass", "not_evaluated"]}}}}},
+      "then": {
+        "properties": {
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "semantic"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"semantic": {"const": "unknown"}}}}},
+      "then": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "properties": {
+                "gate": {"const": "semantic"},
+                "code": {"const": "target_unresolved_no_index"}
+              }
+            },
+            "items": {
+              "if": {"properties": {"gate": {"const": "semantic"}}},
+              "then": {"properties": {"code": {"const": "target_unresolved_no_index"}}}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"gates": {"properties": {"evidence": {"enum": ["pass", "not_evaluated"]}}}}},
+      "then": {
+        "properties": {
+          "findings": {"items": {"properties": {"gate": {"not": {"const": "evidence"}}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"findings_truncated": {"const": true}}},
+      "then": {"properties": {"findings": {"minItems": 25}}}
+    },
+    {
+      "if": {
+        "properties": {
+          "findings_truncated": {"const": false},
+          "gates": {"properties": {"semantic": {"const": "fail"}}}
+        }
+      },
+      "then": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "properties": {
+                "gate": {"const": "semantic"},
+                "code": {"not": {"const": "target_unresolved_no_index"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "findings_truncated": {"const": false},
+          "gates": {"properties": {"evidence": {"const": "fail"}}}
+        }
+      },
+      "then": {
+        "properties": {
+          "findings": {"contains": {"properties": {"gate": {"const": "evidence"}}}}
+        }
+      }
+    }
+  ]
+}

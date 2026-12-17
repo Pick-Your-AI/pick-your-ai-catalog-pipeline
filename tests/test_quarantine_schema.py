@@ -36,9 +36,16 @@ class QuarantineSchemaTest(unittest.TestCase):
         self.assertTrue(list(self.validator.iter_errors(value)))
 
     def test_all_243_gate_status_combinations_have_consistent_valid_wire_form(self):
+        labels = ("retryable", "reviewable", "excluded_until_policy_change")
         for statuses in product(("pass", "reject", "unknown"), repeat=5):
             with self.subTest(statuses=statuses):
-                self.assertEqual(list(self.validator.iter_errors(document(statuses))), [])
+                doc = document(statuses)
+                self.assertEqual(list(self.validator.iter_errors(doc)), [])
+                for label in labels:
+                    if label != doc["handling"]:
+                        bad = deepcopy(doc)
+                        bad["handling"] = label
+                        self.rejected(bad)
 
     def test_missing_duplicate_extra_and_noncanonical_gate_coverage_is_rejected(self):
         valid = document()

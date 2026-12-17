@@ -7,6 +7,10 @@
 /planning/decision-register.json text eol=lf
 /planning/release-manifest.json text eol=lf
 
+# The version-lifecycle tests slice the fixture bytes directly.
+# Keep the checkout on LF so byte offsets mean the same on every platform.
+/tests/consumers/version-lifecycle/fixtures/*.json text eol=lf
+
 # The renderer checks these generated files byte for byte.
 /docs/DELIVERY_PLAN.md text eol=lf
 /docs/DEPENDENCIES.md text eol=lf
