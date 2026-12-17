@@ -5,7 +5,7 @@
   "description": "One scoped review decision bound to an exact candidate revision, the digest of the fields it covers and the evidence packet digest. A synthetic decision never satisfies a real review, rights or publication gate.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "synthetic", "satisfies_real_gate", "decision_id", "candidate_id", "candidate_revision", "evidence_packet_sha256", "fields", "fields_sha256", "scope", "outcome", "reviewer", "resolves", "valid_for_current_revision"],
+  "required": ["schema_version", "synthetic", "satisfies_real_gate", "decision_id", "candidate_id", "candidate_revision", "evidence_packet_sha256", "fields", "fields_sha256", "scope", "outcome", "reviewer", "resolves", "valid_for_current_revision", "active_fields", "active_fields_sha256", "superseded_fields"],
   "properties": {
     "schema_version": {"const": "0.1-draft"},
     "synthetic": {"const": true},
@@ -39,9 +39,13 @@
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/id", "maxLength": 159}
     },
-    "valid_for_current_revision": {"type": "boolean"}
+    "valid_for_current_revision": {"type": "boolean"},
+    "active_fields": {"$ref": "#/$defs/fieldList", "description": "Fields on which this decision is still current: its fields minus those superseded by a resolution; empty when not current."},
+    "active_fields_sha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}], "description": "Digest of active_fields over the current data; null when no field is active. Receipts bind to this digest."},
+    "superseded_fields": {"$ref": "#/$defs/fieldList", "description": "Fields of this decision that a resolution has replaced."}
   },
   "$defs": {
+    "fieldList": {"type": "array", "maxItems": 256, "uniqueItems": true, "items": {"type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,7}$(?![\\s\\S])"}},
     "id": {"type": "string", "maxLength": 256, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$(?![\\s\\S])", "not": {"pattern": "[\\r\\n]"}},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"}
   },

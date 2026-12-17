@@ -301,6 +301,11 @@ def decision_document(case, decision_id):
     _case(case)
     for decision in case.decisions:
         if decision.decision_id == decision_id:
+            entries = dict((d.decision_id, fs) for d, fs in _active_entries(case))
+            valid = decision.decision_id in entries
+            active = tuple(entries.get(decision.decision_id, ()))
+            covered = _superseded_fields(case.decisions).get(decision.decision_id, set())
+            superseded = [p for p in decision.fields if p in covered]
             return {
                 "schema_version": "0.1-draft",
                 "synthetic": True,
@@ -316,9 +321,11 @@ def decision_document(case, decision_id):
                 "reviewer": {"actor_id": decision.reviewer.actor_id,
                              "kind": decision.reviewer.kind},
                 "resolves": list(decision.resolves),
-                "valid_for_current_revision": decision.decision_id in {
-                    d.decision_id for d in _current(case)
-                },
+                "valid_for_current_revision": valid,
+                "active_fields": list(active),
+                "active_fields_sha256": (fields_digest(case.data, active)
+                                         if active else None),
+                "superseded_fields": superseded,
             }
     _fail("Decision is not in the case")
 
@@ -330,7 +337,8 @@ def _receipt_id(case, document):
             "candidate_revision": document["candidate_revision"],
             "decision_id": document["decision_id"],
             "evidence_packet_sha256": document["evidence_packet_sha256"],
-            "fields_sha256": document["fields_sha256"],
+            "fields": document["active_fields"],
+            "fields_sha256": document["active_fields_sha256"],
             "scope": document["scope"],
         },
         sort_keys=True,
@@ -382,6 +390,10 @@ def packet_view(case):
             d.decision_id for d in case.decisions
             if set(d.fields) <= superseded.get(d.decision_id, set())
         ),
+        "superseded_fields": {
+            d.decision_id: [p for p in d.fields if p in superseded.get(d.decision_id, set())]
+            for d in case.decisions if superseded.get(d.decision_id)
+        },
         "conflicts": {scope: [list(pair) for pair in _conflicts(entries, scope)] for scope in SCOPES},
     }
 

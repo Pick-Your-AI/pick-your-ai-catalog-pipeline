@@ -333,6 +333,31 @@ class ConflictTests(unittest.TestCase):
                            fields=("spec.name",), resolves=(1, 2))
         self.assertEqual(state(rej_resolved), "rejected")
 
+    def test_reject_resolution_narrows_overruled_decision_to_remaining_fields(self):
+        case, _ = new_case()
+        case = add(case, 2, reviewer=R1, fields=("spec.name", "spec.open_weights"))
+        case = add(case, 3, reviewer=R2, outcome="reject", fields=("spec.name",))
+        resolved = add(case, 4, reviewer=R3, outcome="reject",
+                       fields=("spec.name",), resolves=(2, 3))
+        self.assertEqual(state(resolved), "rejected")
+        doc = decision_document(resolved, U + "decision:2")
+        self.assertTrue(doc["valid_for_current_revision"])
+        self.assertEqual(doc["active_fields"], ["spec.open_weights"])
+        self.assertEqual(doc["superseded_fields"], ["spec.name"])
+        schema = json.loads((ROOT / "schemas/review-decision.schema.json").read_text())
+        self.assertEqual(list(Draft202012Validator(schema).iter_errors(doc)), [])
+        # The receipt binds to the remaining field only.
+        narrow = add(new_case()[0], 2, reviewer=R1, fields=("spec.open_weights",))
+        self.assertEqual(decision_document(narrow, U + "decision:2")["active_fields_sha256"],
+                         doc["active_fields_sha256"])
+        self.assertNotEqual(doc["active_fields_sha256"], doc["fields_sha256"])
+        self.assertEqual(ledger_review_trace(resolved, U + "decision:2")["state"],
+                         "synthetic_review_receipt")
+        view = packet_view(resolved)
+        self.assertEqual(view["superseded_fields"],
+                         {U + "decision:2": ["spec.name"], U + "decision:3": ["spec.name"]})
+        self.assertEqual(view["superseded_decision_ids"], [U + "decision:3"])
+
     def test_decision_receipts_bind_to_distinct_case_identity(self):
         case_one, _ = new_case()
         other_id = U + "candidate:two"
