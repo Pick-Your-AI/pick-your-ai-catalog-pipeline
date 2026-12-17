@@ -7,7 +7,7 @@ Refs [CP-06.04, issue #31](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 ## What an event records
 
 - `kind`: review, rights, identity, publication or correction.
-- `stage`: planned, attempted, accepted or released. These are separate states. A later stage needs an earlier successful stage for the same object hash and kind. `accepted` must name the role `reviewer` and cannot reuse the actor of the attempt. `released` here means a synthetic release record only.
+- `stage`: planned, attempted, accepted or released. These are separate states. A later stage needs an earlier successful stage for the same object hash and kind. `accepted` must name the role `reviewer` and cannot reuse the actor of the attempt. `released` here means a synthetic release record only. A stage cannot take effect before the stage it advances from (`effective_from` at or after the prior stage).
 - `outcome`: succeeded, failed or withdrawn. Failed and withdrawn events need a reason.
 - `actor`: a reference, a role, the claimed authority scope and `authenticated: false`. The label is not a login, a signature or an accepted authority.
 - `subject`: the object ID and the SHA-256 of the exact object bytes. The caller supplies the bytes. They must match the hash.

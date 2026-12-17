@@ -99,13 +99,14 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
             raise CorrectionError("A correction must change the object or the recorded outcome")
     elif event["kind"] == "correction":
         advance_from = "planned" if event["stage"] == "attempted" else _STAGE_BEFORE.get(event["stage"])
-        if advance_from is None or not any(
-            old["kind"] == "correction" and old["stage"] == advance_from
-            and old["outcome"] == "succeeded" and old["event_id"] not in replaced
-            and old["subject"] == subject
-            for _, old in decoded
-        ):
+        stages = [old for _, old in decoded
+                  if old["kind"] == "correction" and old["stage"] == advance_from
+                  and old["outcome"] == "succeeded" and old["event_id"] not in replaced
+                  and old["subject"] == subject]
+        if advance_from is None or not stages:
             raise CorrectionError("A correction must supersede an event or advance a prior correction stage")
+        if all(_instant(old["effective_from"]) > start for old in stages):
+            raise CorrectionError("Stage cannot start before the stage it advances from")
 
     needed = _STAGE_BEFORE.get(event["stage"])
     if needed is not None and event["outcome"] == "succeeded":
@@ -115,6 +116,8 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
                  and old["subject"] == subject]
         if not prior:
             raise CorrectionError("Stage needs a prior unsuperseded successful stage for the same object")
+        if all(_instant(old["effective_from"]) > start for old in prior):
+            raise CorrectionError("Stage cannot start before the stage it advances from")
         if event["stage"] == "accepted":
             if event["actor"]["role"] != "reviewer":
                 raise CorrectionError("Acceptance must name a reviewer role")

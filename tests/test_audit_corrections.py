@@ -203,6 +203,22 @@ class CorrectionTests(unittest.TestCase):
         self.assertIsNone(rows[2]["superseded_by"])
         self.assertIsNone(rows[3]["superseded_by"])
 
+    def test_decision_stage_cannot_start_before_prior_stage(self):
+        log = Log().add(event(1, "attempted", start="2026-02-01T00:00:00Z"))
+        with self.assertRaises(CorrectionError):
+            log.add(event(2, "accepted", actor="r", role="reviewer", start="2026-01-01T00:00:00Z"))
+        log.add(event(2, "accepted", actor="r", role="reviewer", start="2026-02-01T00:00:00Z"))
+
+    def test_correction_stage_advance_cannot_start_before_prior_stage(self):
+        log = self.failed_log()
+        log.add(event(2, "planned", kind="correction", actor="a", data=V2,
+                      start="2026-01-05T00:00:00Z", reason="fix", supersedes=log.ref(1)), data=V2)
+        with self.assertRaises(CorrectionError):
+            log.add(event(3, "attempted", kind="correction", actor="a", data=V2,
+                          start="2025-01-01T00:00:00Z", reason="fix"), data=V2)
+        log.add(event(3, "attempted", kind="correction", actor="a", data=V2,
+                      start="2026-01-05T00:00:00Z", reason="fix"), data=V2)
+
     def test_correction_on_completed_multistage_history_must_target_latest_event(self):
         log = self.failed_log()
         log.add(event(2, "attempted", kind="correction", actor="a", data=V2,
