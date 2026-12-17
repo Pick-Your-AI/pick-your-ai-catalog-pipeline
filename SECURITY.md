@@ -6,7 +6,7 @@ This repository begins as a planning, schema and validation bootstrap. It does n
 
 ## Report a vulnerability
 
-When this repository is available on GitHub and private vulnerability reporting is enabled, use **Security → Report a vulnerability**. If that option is unavailable, contact an organization owner through GitHub and request a private reporting route. Do not publish exploit details, credentials or personal data in a public issue while arranging that route. This document does not assert that private reporting is already enabled.
+When this repository is available on GitHub and private vulnerability reporting is enabled, use **Security → Report a vulnerability**. If that option is unavailable, contact an organization owner through GitHub and request a private reporting route. Do not publish exploit details, credentials or personal data in a public issue while arranging that route. A GitHub API read on 2026-12-11 showed private vulnerability reporting enabled for this repository; that is a point-in-time observation, so check the option before relying on it. This repository publishes no security email address and no response-time promise. See [privacy and disclosure boundaries](docs/security/privacy.md) and the [incident runbook](docs/runbooks/security-incident.md).
 
 Include a concise description, affected revision and component, reproduction steps using sanitized data, potential impact, and relevant logs with secrets removed. Do not access or extract third-party information to demonstrate impact.
 
