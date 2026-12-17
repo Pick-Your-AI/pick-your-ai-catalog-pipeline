@@ -75,7 +75,6 @@ class ArchiveTests(unittest.TestCase):
             "a//b.json": "member_path_traversal",
             "/etc/" + SENTINEL: "member_path_absolute",
             "C:/Windows/x.json": "member_path_absolute",
-            "a\\..\\b.json": "member_name_invalid",
             "/".join(["d"] * 17) + ".json": "member_path_too_deep",
         }
         for name, code in cases.items():
@@ -86,6 +85,10 @@ class ArchiveTests(unittest.TestCase):
         # when it reads; patch the bytes and check the original name is refused.
         data = make_zip([("aQ.json", b"x")]).replace(b"aQ.json", b"a\x00.json")
         self.refuse(data, "member_name_invalid")
+        # On Windows ZipInfo.__init__ rewrites os.sep ('\\') to '/'; patch raw bytes
+        # so the archive actually contains a literal backslash member name.
+        backslash_data = make_zip([(info("aX..Yb.json"), b"x")]).replace(b"aX..Yb.json", b"a\\..\\b.json")
+        self.refuse(backslash_data, "member_name_invalid")
 
     def test_links_devices_and_setuid_are_refused(self):
         self.refuse(make_zip([(info("link", stat.S_IFLNK | 0o777), b"/etc/passwd")]),
