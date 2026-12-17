@@ -171,7 +171,7 @@ def _job_run_commands(text, job_name="ci-required"):
             after_dash = stripped[1:].lstrip(" ")
             if after_dash:
                 step_key_indent = line.index(after_dash)
-                i = parse_step_key(after_dash, indent, i)
+                i = parse_step_key(after_dash, step_key_indent, i)
                 continue
             i += 1
             continue
@@ -258,6 +258,35 @@ class ValidationWorkflowTests(unittest.TestCase):
             "      - run: python scripts/validate_plan.py\n"
         )
         self.assertEqual(_job_run_commands(disabled_job, "ci-required"), [])
+
+    def test_disabled_block_run_steps_are_rejected(self):
+        for guard in ("if: false", "continue-on-error: true"):
+            with self.subTest(guard=guard):
+                workflow = (
+                    "jobs:\n"
+                    "  ci-required:\n"
+                    "    steps:\n"
+                    "      - run: |\n"
+                    "          python scripts/validate_plan.py\n"
+                    "          python scripts/validate_examples.py\n"
+                    f"        {guard}\n"
+                )
+                cmds = _job_run_commands(workflow, "ci-required")
+                self.assertEqual(cmds, [])
+                for command in EXPECTED_COMMANDS:
+                    self.assertNotIn(command, cmds)
+
+    def test_block_run_step_followed_by_sibling_key_yields_only_commands(self):
+        workflow = (
+            "jobs:\n"
+            "  ci-required:\n"
+            "    steps:\n"
+            "      - run: |\n"
+            "          python scripts/validate_plan.py\n"
+            "        name: Validate plan\n"
+        )
+        self.assertEqual(_job_run_commands(workflow, "ci-required"),
+                         ["python scripts/validate_plan.py"])
 
     def test_no_secrets_or_live_retrieval_in_bootstrap_workflow(self):
         self.assertNotIn("secrets.", self.text)
