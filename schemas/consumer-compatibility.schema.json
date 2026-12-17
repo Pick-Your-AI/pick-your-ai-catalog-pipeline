@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.invalid/pick-your-ai/schemas/v0.1/consumer-compatibility.schema.json",
+  "$id": "https://example.invalid/pick-your-ai/schemas/consumer-compatibility.schema.json",
   "title": "Synthetic consumer compatibility matrix proposal draft 0.1",
   "description": "Offline rehearsal for CP-12.04 only. It never records receiving acceptance, all-client support, source permission or production readiness.",
   "type": "object",

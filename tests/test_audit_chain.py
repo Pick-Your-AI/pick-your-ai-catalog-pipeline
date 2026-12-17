@@ -183,6 +183,61 @@ class AuditChainTest(unittest.TestCase):
             with self.assertRaises(chain.ChainError):
                 self.add(first)
 
+    def build(self, count, plain=False):
+        entries = ()
+        for i in range(count):
+            prior = tuple(entries) if plain else entries
+            entries = chain.append(
+                prior, chain_id=CHAIN,
+                event=f'{{"id":"urn:pya:synthetic:event:{i}"}}'.encode(),
+                affected_objects={f"urn:pya:synthetic:claim:{i}": OBJECT_BYTES},
+                expected_head=entries[-1].digest if entries else chain.empty_head(CHAIN),
+                expected_count=i)
+        return entries
+
+    def test_reused_snapshot_gives_same_chain_as_full_verification(self):
+        # A plain tuple copy forces the full verify path on every append.
+        fast = self.build(48)
+        full = self.build(48, plain=True)
+        self.assertEqual(fast, full)
+        self.assertEqual([e.digest for e in fast], [e.digest for e in full])
+        self.assertEqual(self.check(tuple(fast), full), full[-1].digest)
+        self.assertEqual(self.check(fast, full), full[-1].digest)
+
+    def test_reused_snapshot_still_needs_matching_checkpoint(self):
+        snapshot = self.add(self.add())
+        wrong = [(CHAIN, snapshot[0].digest, 2), (CHAIN, snapshot[-1].digest, 1),
+                 (CHAIN, "0" * 64, 2), (OTHER_CHAIN, snapshot[-1].digest, 2)]
+        for chain_id, head, count in wrong:
+            with self.subTest(head=head, count=count), self.assertRaises(chain.ChainError):
+                chain.append(snapshot, chain_id=chain_id, event=EVENT,
+                             affected_objects={OBJECT: OBJECT_BYTES},
+                             expected_head=head, expected_count=count)
+
+    def test_append_work_per_event_does_not_grow_with_chain_length(self):
+        # Count hashing and JSON checks, not wall-clock time, so the result
+        # does not depend on the machine. The old path re-verified the whole
+        # chain twice per append: about n * n checks for n events.
+        calls = {"json": 0, "digest": 0}
+        json_bytes, entry_digest = chain._json_bytes, chain._entry_digest
+
+        def count_json(value):
+            calls["json"] += 1
+            return json_bytes(value)
+
+        def count_digest(entry):
+            calls["digest"] += 1
+            return entry_digest(entry)
+
+        with patch.object(chain, "_json_bytes", count_json), \
+                patch.object(chain, "_entry_digest", count_digest):
+            snapshot = self.build(chain.MAX_EVENTS)
+        self.assertEqual(len(snapshot), chain.MAX_EVENTS)
+        self.assertEqual(calls, {"json": 2 * chain.MAX_EVENTS, "digest": chain.MAX_EVENTS})
+        self.check(snapshot, snapshot)
+        with self.assertRaises(chain.ChainError):
+            self.add(snapshot)
+
 
 if __name__ == "__main__":
     unittest.main()
