@@ -170,6 +170,16 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(self.kinds([], [m(1, "99999999")]), [("implausible_measurement", "configured")])
         self.assertEqual(self.kinds([], [m(1, "unknown")]), [])
 
+    def test_measurement_unit_change_and_unknown_transitions_are_flagged(self):
+        m = lambda n, v, unit="GB": claim(n, field="measurement", unit=unit, currency=None, value=v)
+        for th in (TH, {}):
+            with self.subTest(thresholds=bool(th)):
+                k = lambda prev, cur: [x for x, _ in self.kinds([prev], [cur], th)]
+                self.assertIn("measurement_unit_changed", k(m(1, "5"), m(2, "5", unit="MB")))
+                self.assertIn("measurement_unit_changed", k(m(1, "5"), m(2, "5000", unit="MB")))
+                self.assertIn("measurement_became_or_left_unknown", k(m(1, "5"), m(2, "unknown")))
+                self.assertIn("measurement_became_or_left_unknown", k(m(1, "unknown"), m(2, "5")))
+
     def test_bad_threshold_config(self):
         for bad in ({"x|price": {"max_ratio": 2}}, {"x|price": {"bogus": "1"}}, {"x|price": []},
                     {"x|price": {"max_ratio": "-1"}}, {"x|price": {"max_ratio": "0"}},

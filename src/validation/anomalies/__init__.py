@@ -222,6 +222,11 @@ def detect(previous: list[dict], current: list[dict], thresholds: Mapping[str, M
                         )
                     if not ratio_ok:
                         flag("price_jump", after, status="configured")
+        elif field == "measurement":
+            if (before["value"] == "unknown") != (after["value"] == "unknown"):
+                flag("measurement_became_or_left_unknown", after)
+            elif before["unit"] != after["unit"]:
+                flag("measurement_unit_changed", after)
         elif field == "license":
             flag("license_changed", after)
         elif field in ("identity", "capability"):

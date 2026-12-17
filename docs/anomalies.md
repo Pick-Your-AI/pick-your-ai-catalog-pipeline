@@ -24,6 +24,8 @@ Refs [CP-07.03, issue #35](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 | License, identity or capability value changed | Always flagged |
 | Price unit or currency changed (including when both values are `unknown`), or price became or left `unknown` | Always flagged (not compared by ratio) |
 | Price ratio above `max_ratio`, or price change involving a zero or negative price | Flagged `price_jump` |
+| Measurement unit changed | Always flagged `measurement_unit_changed` (not range-checked as a pass) |
+| Measurement became or left `unknown` | Always flagged `measurement_became_or_left_unknown`, with or without a threshold |
 | Current measurement outside `min` to `max` (current-value plausibility only; in-range shifts from `previous` are not flagged) | Flagged `implausible_measurement` |
 | Price or measurement rule with no threshold for that source and field | Flagged with `threshold_status: missing` so an unset threshold is never a silent pass |
 
