@@ -102,6 +102,18 @@ class DisplayTextTests(unittest.TestCase):
         self.refuse("PRIVATE_SENTINEL\ud800", "control_or_unassigned")
         self.refuse("PRIVATE_SENTINEL\r", "control_or_unassigned")
 
+    def test_invisible_format_characters_are_refused(self):
+        for char in ("\u200b", "\u2060", "\u2061", "\u2062", "\u2063", "\u2064",
+                     "\ufeff", "\u00ad", "\ufff9", "\ufffa", "\ufffb",
+                     "\U000e0000", "\U000e0001", "\U000e0041", "\U000e0042", "\U000e007f"):
+            with self.subTest(codepoint=hex(ord(char))):
+                self.refuse("PRIVATE_SENTINEL" + char, "control_or_unassigned")
+
+    def test_zwnj_and_zwj_are_allowed(self):
+        for value in ("a\u200cb", "\U0001f469\u200d\U0001f4bb"):
+            with self.subTest(value=ascii(value)):
+                self.assertEqual(check_display_text(value), value)
+
     def test_all_bidi_controls_are_refused_and_escaped_in_source(self):
         for codepoint in (0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C,
                           0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069):

@@ -1,7 +1,7 @@
 """Text-only display of untrusted source strings (CP-13.02 draft).
 
 Source text is never rendered as markup. This module gives one way to show it:
-reject text with hidden control characters, then HTML-escape it for supported
+reject text with hidden control or invisible format characters, then HTML-escape it for supported
 display contexts:
 
 - HTML element text content (excluding raw-text elements such as ``<script>``,
@@ -33,6 +33,9 @@ SUPPORTED_HTML_CONTEXTS = ("html_text", "quoted_inert_attribute")
 # stored text (Trojan Source, CVE-2021-42574).
 _BIDI_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# Invisible format characters (category Cf) are refused except ZWNJ and ZWJ,
+# which scripts and emoji sequences need.
+_ALLOWED_FORMAT = frozenset("\u200c\u200d")
 
 
 class UnsafeTextError(ValueError):
@@ -69,6 +72,7 @@ def check_display_text(value, *, max_chars: int = DEFAULT_MAX_CHARS) -> str:
         if char in _BIDI_CONTROLS:
             raise UnsafeTextError("bidi_control")
         category = unicodedata.category(char)
-        if category in ("Cc", "Cs", "Co", "Cn"):
+        if category in ("Cc", "Cs", "Co", "Cn") or (
+                category == "Cf" and char not in _ALLOWED_FORMAT):
             raise UnsafeTextError("control_or_unassigned")
     return html.escape(value, quote=True)

@@ -41,6 +41,7 @@ acceptance or proof that a deployed source pipeline is safe.
 4. **Presentation and enrichment — partially implemented:** source text is
    never rendered as markup. `src.security.text_controls.check_display_text`
    refuses control characters (except tab and newline), bidirectional controls,
+   invisible format characters (Unicode `Cf`, except ZWNJ and ZWJ),
    private-use, unassigned and surrogate code points, then HTML-escapes the text
    (`quote=True`) only for HTML element text content (excluding raw-text elements
    such as `<script>` and `<style>`) and double- or single-quoted inert text
