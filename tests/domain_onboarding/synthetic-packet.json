@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "packet_id": "urn:pya:synthetic:domain-onboarding:dataset:1",
+  "domain_id": "dataset",
+  "research_repository": {"status": "proposed_not_established", "url": null, "treated_as_authority": false},
+  "schema_mapping": [
+    {"field": "dataset.split_names", "scope": "Names of published splits only; no rows.", "handoff_ref": null, "full_text_copy": false}
+  ],
+  "rights_assessment": {"retrieval": "unknown", "research": "unknown", "display": "unknown", "redistribution": "denied", "rights_decision_ref": null},
+  "source_feasibility": "unknown",
+  "exclusions": ["Raw dataset rows", "Full-text copies"],
+  "expected_volume": {"value": null, "unknown_reason": "Not measured."},
+  "review_cost": {"value": null, "unknown_reason": "Not measured."},
+  "maintenance_plan": {
+    "owner_status": "unassigned", "accepted_assignee": null,
+    "source_budget": {"value": null, "unknown_reason": "No budget accepted."},
+    "review_budget": {"value": null, "unknown_reason": "No budget accepted."}
+  },
+  "entry_gates": {
+    "synthetic_conformance": {"status": "not_started", "evidence_ref": null},
+    "eligible_sample": {"status": "not_started", "evidence_ref": null},
+    "consumer_receiving": {"status": "not_started", "evidence_ref": null}
+  },
+  "admission_state": "blocked",
+  "coverage_claim": "no_exhaustiveness_claim"
+}

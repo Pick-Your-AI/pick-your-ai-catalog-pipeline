@@ -65,9 +65,20 @@ class ReproducibleBuildTests(unittest.TestCase):
         for seed, zone, locale in (("0", "UTC", "C"), ("12345", "Asia/Tokyo", "C.UTF-8"),
                                    ("random", "America/Lima", "POSIX")):
             with tempfile.TemporaryDirectory() as cwd:
-                env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": seed,
+                # Merge into the parent environment instead of replacing
+                # it: a replaced environment drops variables the child
+                # interpreter needs to start on some platforms (SystemRoot
+                # on Windows) (#188). No -I: isolated mode also drops the
+                # user site-packages, where a developer machine may have
+                # installed the validation dependencies (jsonschema), and
+                # it ignores the PYTHONHASHSEED set below, so the child
+                # died with ModuleNotFoundError before building (#188).
+                # The per-run seed, time zone and locale are still set
+                # explicitly, and the repository is still put first on
+                # sys.path by the child's own insert.
+                env = {**os.environ, "PYTHONHASHSEED": seed,
                        "TZ": zone, "LC_ALL": locale, "PYTHONPATH": str(ROOT)}
-                run = subprocess.run([sys.executable, "-I", "-c",
+                run = subprocess.run([sys.executable, "-c",
                                       "import sys;sys.path.insert(0,%r);" % str(ROOT) + script,
                                       str(FIXTURE)], cwd=cwd, env=env, check=True,
                                      capture_output=True, text=True, timeout=60)
@@ -333,7 +344,14 @@ class RejectionTests(unittest.TestCase):
                   " try:\n  canonical_bytes(v)\n except SnapshotError as e:\n"
                   "  assert e.__cause__ is None and str(e)=='Value has no canonical JSON form'\n"
                   " else:\n  raise SystemExit(2)\n")
-        subprocess.run([sys.executable, "-I", "-c", script, str(ROOT)], check=True,
+        # No -I here: isolated mode also drops the user site-packages,
+        # where a developer machine may have installed the validation
+        # dependencies (jsonschema), so the child died with
+        # ModuleNotFoundError before reaching canonical_bytes (#188).
+        # The script imports only stdlib plus this repository (inserted
+        # explicitly above), so it needs no isolation from the parent
+        # environment.
+        subprocess.run([sys.executable, "-c", script, str(ROOT)], check=True,
                        capture_output=True, text=True, timeout=30)
         shared = [1]
         self.assertEqual(canonical_bytes({"a": shared, "b": shared}),
