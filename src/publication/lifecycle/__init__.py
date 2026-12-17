@@ -103,11 +103,30 @@ class WithdrawalLedger:
 class ReleaseHistory:
     """Releases per channel, one optional current pointer per channel, one audit list."""
 
-    def __init__(self) -> None:
+    def __init__(self, ledger: WithdrawalLedger | None = None) -> None:
+        if ledger is not None and type(ledger) is not WithdrawalLedger:
+            raise LifecycleError("explicit withdrawal ledger is required")
+        # One ledger per history: bound here or on first use, never replaced.
+        self._ledger: WithdrawalLedger | None = ledger
         self._releases: dict[str, dict] = {}
         self._current: dict[str, str] = {}
         self._max_sequence: dict[str, int] = {}
         self._audit: list[dict] = []
+
+    def _bound(self, ledger: Any) -> WithdrawalLedger:
+        if type(ledger) is not WithdrawalLedger:
+            raise LifecycleError("explicit withdrawal ledger is required")
+        if self._ledger is None:
+            self._ledger = ledger
+        elif ledger is not self._ledger:
+            raise LifecycleError("withdrawal ledger is not the one bound to this history")
+        return ledger
+
+    def servable_fields(self, path: str, release_id: str) -> frozenset:
+        """Serving read through this history's bound ledger."""
+        if self._ledger is None:
+            self._ledger = WithdrawalLedger()
+        return servable_fields(path, self.release(release_id), self._ledger)
 
     # -- reading
     def release(self, release_id: str) -> dict:
@@ -131,6 +150,7 @@ class ReleaseHistory:
     def promote(self, release_id: str, channel: str, sequence: int, payload_sha256: str,
                 field_ids: list, ledger: WithdrawalLedger) -> None:
         """Record a new current release. The prior current becomes superseded."""
+        ledger = self._bound(ledger)
         _identifier(release_id); _identifier(channel)
         if release_id in self._releases:
             raise LifecycleError("release identity already used")
@@ -174,8 +194,7 @@ class ReleaseHistory:
             raise LifecycleError("state must be faulty, withdrawn or legally_restricted")
         if type(reason) is not str or not 8 <= len(reason) <= 500:
             raise LifecycleError("expected a short reason")
-        if type(ledger) is not WithdrawalLedger:
-            raise LifecycleError("explicit withdrawal ledger is required")
+        ledger = self._bound(ledger)
         record = self._releases.get(release_id)
         if record is None:
             raise LifecycleError("unknown release")
@@ -251,6 +270,7 @@ class ReleaseHistory:
         _identifier(channel)
         if type(gates) is not Gates:
             raise LifecycleError("explicit gates are required")
+        ledger = self._bound(ledger)
         if channel in self._current:
             raise LifecycleError("channel has a current release; mark it first")
         candidates = sorted((r for r in self._releases.values() if r["channel"] == channel),

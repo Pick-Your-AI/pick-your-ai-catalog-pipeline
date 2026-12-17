@@ -203,6 +203,37 @@ class RollbackTests(unittest.TestCase):
         self.assertEqual(history.audit()[-1]["consumer_acknowledgement"]["acknowledged_by"], [])
 
 
+class LedgerBindingTests(unittest.TestCase):
+    def test_a_different_ledger_cannot_bring_a_withdrawn_field_back(self):
+        history, ledger = build(1, fields=[fid(1)])
+        history.mark(rid(1), "withdrawn", "synthetic withdrawal", ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(2), CH, 2, digest(2), [fid(1)], ledger)
+        with self.assertRaises(LifecycleError):
+            history.promote(rid(3), CH, 3, digest(3), [fid(1)], WithdrawalLedger())
+        self.assertIsNone(history.current(CH))
+        with self.assertRaises(LifecycleError):
+            history.rollback(CH, gates(), WithdrawalLedger())
+        with self.assertRaises(LifecycleError):
+            history.mark(rid(1), "withdrawn", "synthetic withdrawal", WithdrawalLedger())
+        self.assertEqual(history.servable_fields("current", rid(1)), frozenset())
+
+    def test_bound_ledger_serves_without_withdrawn_fields(self):
+        history, ledger = build(1, fields=[fid(1), fid(2)])
+        history.mark(rid(1), "withdrawn", "synthetic field withdrawal", ledger, field_ids=[fid(1)])
+        self.assertEqual(history.servable_fields("current", rid(1)), frozenset({fid(2)}))
+
+    def test_missing_ledger_is_a_fixed_error(self):
+        history, _ = build(1)
+        for bad in (None, object()):
+            with self.assertRaises(LifecycleError):
+                history.promote(rid(5), CH, 5, digest(5), [fid(5)], bad)
+            with self.assertRaises(LifecycleError):
+                history.rollback(CH, gates(), bad)
+        with self.assertRaises(LifecycleError):
+            ReleaseHistory(ledger=object())
+
+
 class WithdrawnFieldTests(unittest.TestCase):
     def test_withdrawn_field_blocked_on_every_serving_path(self):
         history, ledger = build(2)
