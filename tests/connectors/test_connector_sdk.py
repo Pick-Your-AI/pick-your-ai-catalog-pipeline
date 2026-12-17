@@ -136,6 +136,17 @@ class ManifestTests(unittest.TestCase):
                 with self.assertRaises(ManifestError):
                     load_manifest(manifest)
 
+    def test_float_quota_is_refused_with_fixed_text(self):
+        for name in MANIFEST["quotas"]:
+            with self.subTest(name):
+                manifest = deepcopy(MANIFEST)
+                manifest["quotas"][name] = float(manifest["quotas"][name])
+                self.assertIn("quota is not a whole number", manifest_errors(manifest))
+                with self.assertRaises(ManifestError):
+                    load_manifest(manifest)
+                with self.assertRaises(ManifestError):
+                    run(manifest=manifest)
+
     def test_trailing_newline_is_refused_by_every_pattern(self):
         validator = Draft202012Validator(SCHEMA)
 

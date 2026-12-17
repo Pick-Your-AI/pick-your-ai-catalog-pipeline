@@ -37,6 +37,8 @@ def manifest_errors(manifest):
     if not Draft202012Validator(load_schema()).is_valid(manifest):
         return ["manifest does not match schemas/connector-manifest.schema.json"]
     errors = []
+    if any(type(value) is not int for value in manifest["quotas"].values()):
+        errors.append("quota is not a whole number")
     declared = [entry["credential_id"] for entry in manifest["credentials"]]
     if len(declared) != len(set(declared)):
         errors.append("duplicate credential id")
