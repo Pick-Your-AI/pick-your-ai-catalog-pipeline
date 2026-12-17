@@ -31,7 +31,7 @@
       "required": ["status", "regions"],
       "properties": {
         "status": {"enum": ["unknown", "all_regions", "listed"]},
-        "regions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$(?![\\s\\S])"}}
+        "regions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Z]{2}$(?![\\s\\S])"}}
       }
     }
   }

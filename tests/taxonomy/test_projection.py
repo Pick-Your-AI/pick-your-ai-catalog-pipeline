@@ -70,6 +70,10 @@ class RelationshipTest(unittest.TestCase):
         ok = edge(region_constraint={"status": "listed", "regions": ["DE"]})
         self.assertEqual(relationship_errors(ok), [])
 
+    def test_duplicate_regions_are_rejected(self):
+        bad = edge(region_constraint={"status": "listed", "regions": ["US", "US"]})
+        self.assertEqual(relationship_errors(bad), ["relationship_schema_invalid"])
+
     def test_schema_rejects_unknown_relation_and_extra_field(self):
         self.assertEqual(relationship_errors(edge(relation="trusts")), ["relationship_schema_invalid"])
         self.assertEqual(relationship_errors(edge(extra=1)), ["relationship_schema_invalid"])
