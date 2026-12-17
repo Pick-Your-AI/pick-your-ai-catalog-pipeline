@@ -14,10 +14,12 @@ JSON Schema validation alone is insufficient. The draft schema checks canonical 
 
 The prototype has no source access, filesystem storage, network calls, timestamps, durable evidence, independent actor authentication, or recovery. It holds no source or personal material. It limits supplied history to 32 attempts per candidate, batches to 128 items per call, each attempt to five findings, and synthetic identities to 256 characters. Positive exact integer revisions remain unbounded; these structural limits are not a hard byte, memory, CPU or execution-time cap. In-memory immutability is not durable append-only storage or a protection against arbitrary code with process access. The prototype cannot independently detect a forged historical tuple that remains internally consistent, a truncated history or a reset to an empty history. The caller must separately store prior receipts in an authenticated audit chain and ensure decisions are bound to actual candidate/source revisions.
 
+**Draft handling classes.** Each single-attempt disposition carries a `handling` field representing **only that attempt's proposed handling class** from its own five gate findings: `retryable` (schema and evidence causes: correct the candidate and submit a new revision), `reviewable` (identity and rights causes: a human reviewer must decide first) or `excluded_until_policy_change` (policy denial: no submitter correction lifts it). With several causes the most restrictive class is used. An attempt with no cause is `reviewable` because it still needs independent review. These classes say who may act next for that attempt; they are a draft mapping, not an accepted taxonomy, and none of them permits publication or overrides prior history. Persistent policy exclusion across attempts is **not** maintained or lifted inside `src/quarantine`: `append_attempt` preserves every earlier attempt (including prior `policy_denied` / `excluded_until_policy_change` entries) in the immutable `history` tuple and re-evaluates all five supplied gate findings on resubmission, while the external `policy` gate (which must keep denying until an accepted policy change) and callers inspecting retained `history` maintain and evaluate whether a prior policy exclusion remains in effect.
+
 Run the offline tests from the repository root with the pinned validation environment:
 
 ```sh
-python -m unittest discover -s tests -p test_quarantine.py -v
+python -m unittest discover -s tests -p 'test_quarantine*.py' -v
 python -m unittest discover -s tests -v
 ```
 

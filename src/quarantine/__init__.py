@@ -14,6 +14,22 @@ CAUSES = {
     "rights_unknown": ("rights", "request_rights_review"),
     "policy_denied": ("policy", "request_policy_review"),
 }
+# Draft handling classes. They describe a single attempt's proposed next step
+# based solely on that attempt's causes. They are not an accepted taxonomy, an
+# applied cross-attempt exclusion, or publication permission.
+# "excluded_until_policy_change" proposes holding until an accepted policy
+# decision; this prototype never maintains or lifts an applied policy exclusion
+# across attempts. Resubmission always re-evaluates all five supplied gate
+# results while preserving prior attempts in history; persistent exclusion is
+# evaluated externally by the policy gate and retained attempt history.
+HANDLING = {
+    "malformed": "retryable",
+    "evidence_insufficient": "retryable",
+    "identity_ambiguous": "reviewable",
+    "rights_unknown": "reviewable",
+    "policy_denied": "excluded_until_policy_change",
+}
+_HANDLING_ORDER = ("excluded_until_policy_change", "reviewable", "retryable")
 MAX_ATTEMPTS = 32
 MAX_BATCH = 128
 _SYNTHETIC = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*\Z")
@@ -152,13 +168,32 @@ def append_attempt(history, *, candidate_id, revision, findings):
                               state, causes, actions, normalized),)
 
 
+def handling(entry):
+    """Most restrictive proposed draft handling class for a single attempt.
+
+    Evaluates only ``entry.causes`` (not prior attempts in history). An attempt
+    with no cause (all five gates passed) still needs an independent review, so
+    its proposed class is ``reviewable``. Never an applied policy exclusion or
+    release decision; persistent policy exclusions depend on the external
+    policy gate and retained history.
+    """
+    _validate_attempt(entry)
+    classes = {HANDLING[c] for c in entry.causes}
+    return next((c for c in _HANDLING_ORDER if c in classes), "reviewable")
+
+
 def as_document(entry):
-    """Machine-readable disposition, never an eligibility or rights receipt."""
+    """Machine-readable single-attempt disposition, never an eligibility or rights receipt.
+
+    The serialized ``handling`` field is the current attempt's proposed class
+    from its own five gate findings, not an applied cross-attempt exclusion.
+    """
     _validate_attempt(entry)
     return {
         "synthetic": True, "candidate_id": entry.candidate_id,
         "revision": entry.revision, "attempt": entry.number,
-        "state": entry.state, "causes": list(entry.causes),
+        "state": entry.state, "handling": handling(entry),
+        "causes": list(entry.causes),
         "next_actions": list(entry.next_actions),
         "evaluations": [dict(gate=f.gate, status=f.status,
                              evaluation_id=f.evaluation_id,

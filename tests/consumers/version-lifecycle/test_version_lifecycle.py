@@ -219,19 +219,47 @@ class FailClosedInputTests(unittest.TestCase):
             with self.subTest(case=cases.index(case)):
                 self.rejects(case)
 
+    @staticmethod
+    def malformed_cases(raw):
+        # Drop the last non-whitespace byte, not a fixed-width tail slice:
+        # raw[:-2] assumed LF and removed only the line terminator of a
+        # CRLF checkout, leaving well-formed JSON that load_matrix
+        # correctly accepts (#188).
+        truncated = raw.rstrip()[:-1]
+        return (
+            ("truncated", truncated),
+            ("invalid-utf8", b"\xff" + raw),
+            ("utf8-bom", b"\xef\xbb\xbf" + raw),
+            ("duplicate-key",
+             raw.replace(b'"synthetic": true', b'"synthetic": true, "synthetic": true', 1)),
+            ("float", raw.replace(b'"releases"', b'"score": 1.5, "releases"', 1)),
+            ("nan", raw.replace(b'"releases"', b'"score": NaN, "releases"', 1)),
+            ("trailing-data", raw + b"{}"),
+            ("bare-string", b'"SECRET-MARKER"'),
+            ("deep-nesting", b"[" * 40 + b"]" * 40),
+            ("oversized", b" " * 131_073),
+        )
+
     def test_malformed_bytes_rejected(self):
-        raw = fixture_bytes()
-        for bad in (
-            raw[:-2],
-            b"\xff" + raw,
-            raw.replace(b'"synthetic": true', b'"synthetic": true, "synthetic": true', 1),
-            raw.replace(b'"releases"', b'"score": 1.5, "releases"', 1),
-            raw.replace(b'"releases"', b'"score": NaN, "releases"', 1),
-            b'"SECRET-MARKER"',
-            b"[" * 40 + b"]" * 40,
-            b" " * 131_073,
-        ):
-            self.rejects(bad)
+        for name, bad in self.malformed_cases(fixture_bytes()):
+            with self.subTest(case=name):
+                self.rejects(bad)
+
+    def test_malformed_bytes_rejected_on_crlf_bytes(self):
+        # #188: a core.autocrlf=true checkout turned the fixture into CRLF
+        # and hid the truncation case. Exercise the CRLF form on every
+        # platform so the boundary cannot regress silently on Linux CI.
+        raw = fixture_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        self.assertIn(b"\r\n", raw)
+        # CRLF is JSON whitespace, so the well-formed fixture still loads.
+        load_matrix(raw)
+        for name, bad in self.malformed_cases(raw):
+            with self.subTest(case=name):
+                self.rejects(bad)
+
+    def test_fixture_is_checked_out_with_lf(self):
+        # .gitattributes pins this fixture to LF; byte-offset tests rely on it.
+        self.assertNotIn(b"\r", fixture_bytes())
 
     def test_non_bytes_input_rejected(self):
         with self.assertRaises(CompatibilityError):
