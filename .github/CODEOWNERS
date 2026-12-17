@@ -10,6 +10,7 @@
 /llms.txt      @Pick-Your-AI/lead-maintainers-catalog-pipeline
 /AGENTS.md     @Pick-Your-AI/lead-maintainers-catalog-pipeline
 /ROADMAP.md    @Pick-Your-AI/lead-maintainers-catalog-pipeline
+/.github/CODEOWNERS @Pick-Your-AI/lead-maintainers-catalog-pipeline
 
 # Brand-check exceptions need a review from this repository's lead maintainers
 # and the brand kit owners (pick-your-ai-brand-kit decision 0005). A kit owner without write
