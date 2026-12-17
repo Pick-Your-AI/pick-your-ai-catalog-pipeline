@@ -1,5 +1,7 @@
 # Governance
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/charters-and-governance/catalog-pipeline-governance)
+
 ## Policy inheritance
 
 The [organization contribution policy](https://github.com/Pick-Your-AI/.github/blob/main/CONTRIBUTING.md) controls access, branches, reviews, merges and approved Actions. Research's [shared execution rules](https://github.com/Pick-Your-AI/pick-your-ai-research/blob/main/prompts/SHARED.md), [research method](https://github.com/Pick-Your-AI/pick-your-ai-research/blob/main/docs/RESEARCH_METHOD.md), [contract adoption](https://github.com/Pick-Your-AI/pick-your-ai-research/blob/main/contracts/v1/ADOPTION.md) and [publication handoff](https://github.com/Pick-Your-AI/pick-your-ai-research/blob/main/docs/PUBLICATION_ELIGIBILITY_HANDOFF.md) remain authoritative for their respective research and source-use boundaries.

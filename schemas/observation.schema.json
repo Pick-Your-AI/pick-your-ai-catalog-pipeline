@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/main/schemas/observation.schema.json",
+  "title": "Synthetic draft source observation (CP-06.01)",
+  "description": "Draft proposal for offline tests only. An observation records what was captured, when and with which content digest. It grants no source-use right and is not a production evidence store.",
+  "$defs": {
+    "identifier": {"type": "string", "maxLength": 160, "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,140}$(?![\\s\\S])"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$(?![\\s\\S])"}
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "observation_id", "source", "content_sha256", "captured_at", "evidence_class", "storage", "source_use_decision_id"],
+  "properties": {
+    "schema_version": {"const": "0.1-draft"},
+    "synthetic": {"const": true},
+    "observation_id": {"$ref": "#/$defs/identifier"},
+    "source": {
+      "description": "Where the material came from. The locator is not the evidence identity; the digest and capture time are.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "locator", "source_revision"],
+      "properties": {
+        "source_id": {"$ref": "#/$defs/identifier"},
+        "locator": {"type": "string", "maxLength": 200, "pattern": "^https://example\\.invalid/[A-Za-z0-9._~/-]{0,170}$(?![\\s\\S])"},
+        "source_revision": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$(?![\\s\\S])"}
+      }
+    },
+    "content_sha256": {"$ref": "#/$defs/sha256"},
+    "captured_at": {"$ref": "#/$defs/timestamp"},
+    "evidence_class": {"enum": ["Primary documentation", "Vendor claim", "Independent measurement", "Estimate"]},
+    "storage": {
+      "description": "Only synthetic fixture storage or no retention can be stated. Real retention permission belongs to CP-03.02.",
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["retention"],
+          "properties": {"retention": {"const": "not_retained"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["retention", "location_id"],
+          "properties": {"retention": {"const": "synthetic_fixture"}, "location_id": {"$ref": "#/$defs/identifier"}}
+        }
+      ]
+    },
+    "source_use_decision_id": {
+      "description": "A synthetic source-use decision reference, or null when no decision exists. Neither value grants a right.",
+      "oneOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]
+    }
+  }
+}
