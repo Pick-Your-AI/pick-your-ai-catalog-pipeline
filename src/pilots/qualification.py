@@ -165,7 +165,8 @@ def _text(value, limit=_MAX_TEXT):
 
 
 def _time(value):
-    if type(value) is not str or len(value) > 40 or not value.endswith("Z"):
+    if (type(value) is not str or len(value) > 40 or not value.endswith("Z")
+            or not _ISO_TIMESTAMP.fullmatch(value)):
         return None
     try:
         parsed = datetime.fromisoformat(value[:-1] + "+00:00")
@@ -399,6 +400,7 @@ def _locator_stable(value):
         return False
     try:
         parts = urlsplit(value)
+        _ = parts.port
         return (parts.scheme == "https" and bool(parts.hostname) and parts.username is None
                 and parts.password is None and not parts.query and not parts.fragment
                 and "@" not in parts.netloc)
@@ -547,6 +549,8 @@ def qualify(candidate, *, decision_register, rights_check=None, review_check=Non
             for g in GATES[1:])
         return QualificationReport(None, None, None, None, None, "not_qualified", gates, ())
 
+    if isinstance(excluded_sources, (str, bytes)):
+        raise TypeError("excluded_sources must not be a str or bytes")
     excluded = BUILT_IN_EXCLUDED_SOURCES | frozenset(
         s for s in excluded_sources if type(s) is str)
     gates = (
@@ -586,7 +590,12 @@ def main(argv=None):
     except (OSError, UnsafeJSONError):
         print("candidate file could not be read as bounded JSON", file=sys.stderr)
         return 2
-    report = qualify(candidate, decision_register=load_decision_register())
+    try:
+        decision_register = load_decision_register()
+    except (OSError, UnsafeJSONError):
+        print("decision register could not be read as bounded JSON", file=sys.stderr)
+        return 2
+    report = qualify(candidate, decision_register=decision_register)
     print(json.dumps(report.as_document(), indent=2))
     return 0 if report.outcome in ("all_gates_met", "synthetic_rehearsal_gates_met") else 1
 

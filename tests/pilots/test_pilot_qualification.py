@@ -437,6 +437,42 @@ class ShapeTests(unittest.TestCase):
         c["sources"][0]["locator"] = "http://" + marker.lower() + ".example.invalid/x"
         self.assertNotIn(marker.lower(), json.dumps(full(c).as_document()))
 
+    def test_bare_string_or_bytes_excluded_sources_is_rejected(self):
+        for bad in ("urn:pya:source:x", b"urn:pya:source:x"):
+            with self.assertRaises(TypeError):
+                full(candidate(), excluded_sources=bad)
+
+    def test_invalid_port_in_locator_is_rejected(self):
+        c = candidate()
+        c["sources"][0]["locator"] = "https://example.invalid:99999/x"
+        report = full(c)
+        self.assertIn("source[0]:locator_not_stable", gate(report, "provenance_pin").reasons)
+
+    def test_date_only_timestamp_is_rejected(self):
+        c = candidate()
+        c["as_of"] = "2026-12-01Z"
+        self.assertIn("as_of_invalid", gate(full(c), "shape").reasons)
+        c2 = candidate()
+        c2["sources"][0]["accessed_at"] = "2026-12-01Z"
+        self.assertIn("source[0]:access_time_invalid", gate(full(c2), "provenance_pin").reasons)
+
+    def test_cli_returns_2_when_decision_register_cannot_be_read(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stderr
+        from unittest.mock import patch
+        from src.pilots import qualification
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cand_path = Path(tmp) / "candidate.json"
+            cand_path.write_text(json.dumps(candidate()), encoding="utf-8")
+            stderr = io.StringIO()
+            with patch.object(qualification, "load_decision_register", side_effect=OSError("missing")):
+                with redirect_stderr(stderr):
+                    rc = qualification.main([str(cand_path)])
+            self.assertEqual(rc, 2)
+            self.assertIn("decision register", stderr.getvalue())
+
 
 class DraftEvaluatorIntegrationTests(unittest.TestCase):
     """Runs only when the draft source-use evaluator (PR #135) is on the branch."""
