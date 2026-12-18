@@ -63,6 +63,8 @@ def build_alert(metric, severity, value, ids):
         raise TelemetryError("Unknown severity")
     if not _count(value):
         raise TelemetryError("Value must be a non-negative exact integer within the digit limit")
+    if type(ids) is not dict or any(type(k) is not str for k in ids):
+        raise TelemetryError("Correlation IDs must be a mapping of known keys")
     return {"synthetic": True, "metric": metric, "severity": severity, "value": value,
             "correlation": correlation(**ids)}
 
@@ -109,7 +111,9 @@ def budget_action(consumed, ceiling, degrade_at=None):
         raise TelemetryError("Consumption must be a non-negative exact integer within the digit limit")
     if ceiling is None or not _count(ceiling) or ceiling == 0:
         return "pause"
-    if degrade_at is not None and (not _count(degrade_at) or degrade_at > ceiling):
+    if degrade_at is not None and not _count(degrade_at):
+        raise TelemetryError("Degrade threshold must be a non-negative exact integer within the digit limit")
+    if degrade_at is not None and degrade_at > ceiling:
         raise TelemetryError("Degrade threshold must not exceed the ceiling")
     if consumed >= ceiling:
         return "pause"

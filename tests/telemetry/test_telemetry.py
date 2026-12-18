@@ -17,7 +17,8 @@ class AlertTests(unittest.TestCase):
 
     def test_alert_rejects_free_text_and_secret_shaped_values(self):
         for ids in ({"run_id": "Bearer abc123"}, {"run_id": "https://example.invalid/x?token=1"},
-                    {"payload": RUN}, {}, {"run_id": RUN + "x" * 300}):
+                    {"payload": RUN}, {}, {"run_id": RUN + "x" * 300},
+                    None, [], {1: RUN}):
             with self.assertRaises(TelemetryError):
                 build_alert("source_success", "info", 1, ids)
 
@@ -81,8 +82,13 @@ class BudgetTests(unittest.TestCase):
         for consumed in (-1, None, "1", 1.0, True):
             with self.assertRaises(TelemetryError):
                 budget_action(consumed, 10)
-        with self.assertRaises(TelemetryError):
+        with self.assertRaises(TelemetryError) as ctx:
             budget_action(1, 10, 11)
+        self.assertEqual(str(ctx.exception), "Degrade threshold must not exceed the ceiling")
+        for bad_degrade in ("5", True, -1):
+            with self.assertRaises(TelemetryError) as ctx:
+                budget_action(1, 10, bad_degrade)
+            self.assertNotIn("exceed the ceiling", str(ctx.exception))
 
 
 class CountBoundTests(unittest.TestCase):
