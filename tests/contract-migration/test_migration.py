@@ -275,6 +275,43 @@ class MigrationTest(unittest.TestCase):
             mig.initial_state(manifest(), "2.1.0", secret)
         self.assertNotIn("SECRET", str(ctx.exception))
 
+    def test_huge_integer_refused_with_fixed_code(self):
+        raw = b'{"id":"urn:pya:synthetic:rec:1","n":' + b"9" * 5000 + b"}"
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.initial_state(manifest(), "2.1.0", raw)
+        self.assertEqual(str(ctx.exception), "not_json")
+
+    def test_float_refused_as_not_exact(self):
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.initial_state(manifest(), "2.1.0", b'{"a":[{"b":1.5}]}')
+        self.assertEqual(str(ctx.exception), "float_not_exact")
+
+    def test_deep_nesting_refused(self):
+        raw = b'{"a":' + b"[" * 100 + b"]" * 100 + b"}"
+        with self.assertRaises(mig.MigrationError) as ctx:
+            mig.initial_state(manifest(), "2.1.0", raw)
+        self.assertEqual(str(ctx.exception), "not_json")
+
+    def test_rollback_refuses_edited_or_missing_packet_binding(self):
+        out = mig.migrate(manifest(), self.state(), "3.0.0")
+        edits = (
+            {"contract_id": "other-contract"},
+            {"manifest_id": "urn:pya:synthetic:manifest:two"},
+        )
+        for edit in edits:
+            bad = mig.State(out.version, out.raw, dict(out.packet, **edit),
+                            contract_id=out.contract_id, manifest_id=out.manifest_id)
+            with self.assertRaises(mig.MigrationError) as ctx:
+                mig.rollback(bad)
+            self.assertEqual(str(ctx.exception), "binding_mismatch")
+        for key in ("contract_id", "manifest_id"):
+            packet = {k: v for k, v in out.packet.items() if k != key}
+            bad = mig.State(out.version, out.raw, packet,
+                            contract_id=out.contract_id, manifest_id=out.manifest_id)
+            with self.assertRaises(mig.MigrationError) as ctx:
+                mig.rollback(bad)
+            self.assertEqual(str(ctx.exception), "binding_mismatch")
+
     def test_manifest_not_mutated(self):
         m = manifest()
         before = copy.deepcopy(m)

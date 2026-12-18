@@ -18,11 +18,14 @@ Rules enforced here:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+
+from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "contract-manifest.schema.json"
 ID_KEYS = ("id", "source_id", "material_id", "claim_id")
@@ -32,30 +35,30 @@ class MigrationError(ValueError):
     """A fixed-code refusal. The message never echoes caller data."""
 
 
-def _unique(pairs):
-    out = {}
-    for key, value in pairs:
-        if key in out:
-            raise MigrationError("duplicate_key")
-        out[key] = value
-    return out
-
-
-def _no_float(token):
-    raise MigrationError("float_not_exact")
-
-
-def _no_constant(token):
-    raise MigrationError("non_json_number")
+def _refuse_decimals(value):
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Decimal):
+            raise MigrationError("float_not_exact")
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
 
 
 def parse_exact(raw):
-    """Parse JSON bytes. Large integers stay exact; floats and duplicates are refused."""
+    """Parse JSON bytes with the shared bounded parser.
+
+    Integers stay exact; floats, duplicates, oversized input and excessive
+    structure are refused with a fixed code.
+    """
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
-                          parse_float=_no_float, parse_constant=_no_constant)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        value = parse_untrusted_json(raw)
+    except (UnsafeJSONError, ValueError, RecursionError):
         raise MigrationError("not_json") from None
+    _refuse_decimals(value)
+    return value
 
 
 def manifest_errors(manifest):
@@ -232,9 +235,13 @@ def rollback(state):
     original = packet["original_bytes"]
     if hashlib.sha256(original).hexdigest() != packet["original_sha256"]:
         raise MigrationError("original_bytes_corrupt")
+    if (packet.get("contract_id") is None or packet.get("manifest_id") is None
+            or packet.get("contract_id") != state.contract_id
+            or packet.get("manifest_id") != state.manifest_id):
+        raise MigrationError("binding_mismatch")
     return State(
         packet["from_version"],
         original,
-        contract_id=packet.get("contract_id"),
-        manifest_id=packet.get("manifest_id"),
+        contract_id=state.contract_id,
+        manifest_id=state.manifest_id,
     )
