@@ -1,0 +1,34 @@
+{
+  "candidate_id": "urn:pya:synthetic:pilot:model-offering-one",
+  "revision": 1,
+  "synthetic": true,
+  "slot": "model_offering",
+  "domain": "model_provider",
+  "product_id": "urn:pya:synthetic:product:catalog-website",
+  "as_of": "2026-12-01T00:00:00Z",
+  "sources": [
+    {
+      "source_id": "urn:pya:synthetic:source:model-registry",
+      "material_id": "urn:pya:synthetic:material:model-registry-export",
+      "locator": "https://source.example.invalid/model-registry/export.json",
+      "pinned_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "accessed_at": "2026-11-30T12:00:00Z"
+    }
+  ],
+  "fields": [
+    {
+      "path": "model.identity.display_name",
+      "sources": [{"source_id": "urn:pya:synthetic:source:model-registry", "material_id": "urn:pya:synthetic:material:model-registry-export"}],
+      "operations": ["retrieve", "store", "commercial_display"],
+      "withheld": false
+    },
+    {
+      "path": "offering.price.input_per_million_tokens",
+      "sources": [{"source_id": "urn:pya:synthetic:source:model-registry", "material_id": "urn:pya:synthetic:material:model-registry-export"}],
+      "operations": ["retrieve"],
+      "withheld": true
+    }
+  ],
+  "artifact_digest": null,
+  "consumer": "website"
+}
