@@ -136,6 +136,26 @@ class DateTests(unittest.TestCase):
                     normalize_datetime(bad)
 
 
+    def test_datetime_low_years_are_zero_padded_and_round_trip(self):
+        cases = {
+            "0001-01-01T00:00:00Z": "0001-01-01T00:00:00Z",
+            "0999-06-01T00:00:00Z": "0999-06-01T00:00:00Z",
+            "1000-01-01T00:15:00.123456789+00:30": "0999-12-31T23:45:00.123456789Z",
+            "0001-01-01T02:00:00+02:00": "0001-01-01T00:00:00Z",
+            "0050-03-04T05:06:07.250-01:00": "0050-03-04T06:06:07.25Z",
+            "9999-12-31T23:59:59Z": "9999-12-31T23:59:59Z",
+            "9999-12-31T21:59:59.9-02:00": "9999-12-31T23:59:59.9Z",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                out = normalize_datetime(text)["canonical"]
+                self.assertEqual(out, expected)
+                self.assertEqual(normalize_datetime(out)["canonical"], out)
+        for bad in ("0001-01-01T01:59:59+02:00", "9999-12-31T22:00:00-02:00"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(NormalizationError):
+                    normalize_datetime(bad)
+
 class VersionAndTextTests(unittest.TestCase):
     def test_semver_kept_verbatim(self):
         r = normalize_version("1.10.0-rc.1+build.5")

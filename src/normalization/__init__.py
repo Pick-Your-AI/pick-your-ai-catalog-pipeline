@@ -178,7 +178,8 @@ def normalize_datetime(text: str) -> dict:
     except (ValueError, OverflowError):
         _reject("invalid datetime or missing offset")
     fraction = (frac or "").rstrip("0")
-    canonical = utc.strftime("%Y-%m-%dT%H:%M:%S") + ("." + fraction if fraction else "") + "Z"
+    whole = utc.isoformat(timespec="seconds").removesuffix("+00:00")
+    canonical = whole + ("." + fraction if fraction else "") + "Z"
     return {"canonical": canonical, "interpretation": "iso8601-offset", "source_offset": zone}
 
 
