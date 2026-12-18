@@ -41,4 +41,4 @@ An invalid manifest rejects every version. A `frozen` version is never the targe
 - A migration needs `consumer_acceptance.status` of `accepted`. A synthetic acceptance only exercises the code. It does not stand for a real receiving-owner acceptance.
 - A synthetic manifest is refused when `production` is true.
 - No real version, migration or consumer exists yet. [gap] The real version list, the real migrations and the receiving-consumer acceptances need the owners named in the issue.
-- This work depends on CP-02.02 (draft PR #136). It uses no code from that PR.
+- This work depends on CP-02.02. PR #136 has merged; the CP-02.02 prerequisite (#9) is still open. This work uses no code from that PR.
