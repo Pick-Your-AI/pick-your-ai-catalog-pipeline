@@ -333,6 +333,22 @@ class ConflictTests(unittest.TestCase):
                            fields=("spec.name",), resolves=(1, 2))
         self.assertEqual(state(rej_resolved), "rejected")
 
+    def test_editing_superseded_field_invalidates_surviving_approval(self):
+        case, _ = new_case()
+        case = add(case, 2, reviewer=R1, fields=("spec.name", "spec.open_weights"))
+        case = add(case, 3, reviewer=R2, outcome="reject", fields=("spec.name",))
+        resolved = add(case, 4, reviewer=R3, outcome="approve",
+                       fields=("spec.name",), resolves=(2, 3))
+        updated_data = dict(DATA)
+        updated_data["spec.name"] = "ExampleModelRenamed"
+        revised = revise(resolved, data=updated_data,
+                         evidence_packet_sha256=PACKET, gate_attempt=attempt(2)[-1])
+        view = packet_view(revised)
+        self.assertIn(U + "decision:2", view["stale_decision_ids"])
+        self.assertFalse(decision_document(revised, U + "decision:2")["valid_for_current_revision"])
+        self.assertEqual(ledger_review_trace(revised, U + "decision:2"), {"state": "unreviewed"})
+        self.assertEqual(state(revised), "evidence_review")
+
     def test_reject_resolution_narrows_overruled_decision_to_remaining_fields(self):
         case, _ = new_case()
         case = add(case, 2, reviewer=R1, fields=("spec.name", "spec.open_weights"))
