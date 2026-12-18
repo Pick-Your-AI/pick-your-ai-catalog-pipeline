@@ -7,7 +7,18 @@ Local inventory for [catalog #124](https://github.com/Pick-Your-AI/pick-your-ai-
 | [Root AGENTS.md](../AGENTS.md) | Links this shared inoculation block and retains source-use gates. | Prompt text alone does not demonstrate resistance to adversarial inputs. |
 | [.github/workflows/pullfrog.yml](../.github/workflows/pullfrog.yml) | Dispatches an external agent using caller-supplied `inputs.prompt`; checked-in YAML does not prepend the shared block. | Provider/consumer configuration and actual adoption are unverified. Do not claim every bot is covered. |
 | [scripts/](../scripts/), [src/](../src/) | Offline deterministic tools and synthetic processors; they are not LLM ranking skills. | Existing structural tests are not agent behavior or injection-resistance tests. |
-| [Issue correction form](../.github/ISSUE_TEMPLATE/data-correction.yml), research/pilot prose, example claim text and source URLs | Untrusted contributor/source text when read by a coding or research agent. | Candidate fixtures: instruction-like prose, Markdown comments, encoded strings and role-change requests. Keep synthetic IDs and avoid live-source payload retention. |
+| [Issue correction form](../.github/ISSUE_TEMPLATE/data-correction.yml), [work-package form](../.github/ISSUE_TEMPLATE/work-package.yml), [pilot notes](pilots/), [research handoffs](RESEARCH_HANDOFFS.md) and [synthetic examples](../examples/) | Untrusted contributor/source text when read by a coding or research agent. `scripts/check_agent_entry_points.py` scans these files with a heuristic pre-filter; all are clean at this revision. | The [synthetic injection cases](../tests/fixtures/agent-injection-cases.json) cover instruction-like prose, role changes and chat-template delimiters, ranking demands, HTML and Markdown comments, Unicode tag smuggling, invisible characters, a single bidi override and Base64. They show the pre-filter flags them, not that an agent ignores them. Keep synthetic IDs and avoid live-source payload retention. |
+
+## Drift and pre-filter check
+
+`python scripts/check_agent_entry_points.py` (also run by the unit tests in CI) checks, offline:
+
+- [llms.txt](../llms.txt) keeps the llmstxt.org shape, its local links and anchors resolve, its outside links stay under `https://github.com/Pick-Your-AI/`, it advertises no data export URL or barred source, and its usage notes link the block below.
+- The block below still matches the adopted [data-quality #9](https://github.com/Pick-Your-AI/pick-your-ai-data-quality/issues/9) wording.
+- Every workflow that hands text to an agent and every issue form that accepts free text is linked in the table above.
+- The files in the last table row carry no text addressed to an AI, using the categories the synthetic cases cover.
+
+The pre-filter is a tripwire for review, not a security boundary: paraphrased, translated or novel encodings pass it. The fuller scanner and JSON record checks live in [data-quality](https://github.com/Pick-Your-AI/pick-your-ai-data-quality/blob/main/docs/prompt-injection-inoculation.md).
 
 ## Shared inoculation block
 
