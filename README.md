@@ -16,7 +16,7 @@
 ![Language Python](https://img.shields.io/badge/language-Python-115E59)
 ![Type Workspace](https://img.shields.io/badge/type-Workspace-0F766E)
 ![License MIT](https://img.shields.io/badge/license-MIT-115E59)
-[![CI](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/actions/workflows/reconcile-issue-graph.yml/badge.svg)](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/actions/workflows/reconcile-issue-graph.yml)
+[![CI](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/actions/workflows/validate.yml/badge.svg)](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/actions/workflows/validate.yml)
 <!-- showcase:badges:end -->
 
 <!-- showcase:tagline:start -->
