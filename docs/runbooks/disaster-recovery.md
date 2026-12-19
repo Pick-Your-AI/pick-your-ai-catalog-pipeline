@@ -28,10 +28,13 @@ access control and retention are [gap] until a runtime and owners are accepted.
 
 `src/recovery/` has `verify_restore`, which compares fictional restored bytes
 with a manifest and reports `missing_object`, `hash_mismatch`,
-`dangling_reference`, `unexpected_object` and `withdrawn_item_restored`.
-`withdrawn_item_restored` also covers extra restored objects outside the manifest.
-A reference outside the manifest is a `dangling_reference`. A referenced object
-listed in the manifest but absent from the readback is a `missing_object`.
+`dangling_reference`, `unexpected_object`, `reference_to_withdrawn` and
+`withdrawn_item_restored`. A withdrawn manifest entry is expected to be absent
+from the readback, so its presence and hash checks are skipped; if it appears
+in the readback, `withdrawn_item_restored` is reported (including for extra
+restored objects outside the manifest). A reference outside the manifest is a
+`dangling_reference`. A non-withdrawn manifest entry that references a withdrawn
+manifest entry reports `reference_to_withdrawn` so the resume gate stays closed.
 `ready_to_resume` stays false unless there are no problems and rights and
 withdrawals are both reconciled (exactly `True`). Verify consumer release state
 separately before resuming publication. Tests are in `tests/recovery/`.

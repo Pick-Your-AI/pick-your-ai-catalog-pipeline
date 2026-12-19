@@ -48,14 +48,23 @@ class VerifyTests(unittest.TestCase):
         complete = manifest()
         without_target = {"entries": [complete["entries"][1]]}
         for index, restored, expected in (
-            (complete, dict(DATA), "withdrawn_item_restored"),
-            (complete, {B: DATA[B]}, "missing_object"),
-            (without_target, {B: DATA[B]}, "dangling_reference"),
+            (complete, dict(DATA), ["reference_to_withdrawn", "withdrawn_item_restored"]),
+            (complete, {B: DATA[B]}, ["reference_to_withdrawn"]),
+            (without_target, {B: DATA[B]}, ["dangling_reference"]),
         ):
             with self.subTest(expected=expected):
                 problems = verify_restore(index, restored, {A})
-                self.assertEqual(problems, [expected])
+                self.assertEqual(problems, expected)
                 self.assertFalse(ready_to_resume(problems, True, True))
+
+    def test_withdrawn_unreferenced_entry_withheld_allows_resume(self):
+        independent = {"entries": [
+            {"id": A, "sha256": hashlib.sha256(DATA[A]).hexdigest(), "refs": []},
+            {"id": B, "sha256": hashlib.sha256(DATA[B]).hexdigest(), "refs": []},
+        ]}
+        problems = verify_restore(independent, {B: DATA[B]}, {A})
+        self.assertEqual(problems, [])
+        self.assertTrue(ready_to_resume(problems, True, True))
 
     def test_malformed_input_is_rejected_without_echo(self):
         bad = manifest()

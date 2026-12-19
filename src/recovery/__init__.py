@@ -58,19 +58,25 @@ def verify_restore(manifest, restored, withdrawn):
         _synthetic(item_id) for item_id in withdrawn
     ):
         raise RecoveryError("Withdrawn ids must be a collection of synthetic ids")
+    withdrawn_set = set(withdrawn)
     problems = set()
     ids = {e["id"] for e in entries}
     for entry in entries:
+        if entry["id"] in withdrawn_set:
+            continue
         data = restored.get(entry["id"])
         if data is None:
             problems.add("missing_object")
         elif hashlib.sha256(data).hexdigest() != entry["sha256"]:
             problems.add("hash_mismatch")
-        if any(ref not in ids for ref in entry["refs"]):
-            problems.add("dangling_reference")
+        for ref in entry["refs"]:
+            if ref not in ids:
+                problems.add("dangling_reference")
+            elif ref in withdrawn_set:
+                problems.add("reference_to_withdrawn")
     if set(restored) - ids:
         problems.add("unexpected_object")
-    if not restored.keys().isdisjoint(withdrawn):
+    if not restored.keys().isdisjoint(withdrawn_set):
         problems.add("withdrawn_item_restored")
     return sorted(problems)
 
