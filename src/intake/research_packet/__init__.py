@@ -21,7 +21,7 @@ _SCHEMA = json.loads((Path(__file__).resolve().parents[3] / "schemas/manual-subm
 _VALIDATOR = Draft202012Validator(_SCHEMA)
 _CLEARANCE_WORDS = re.compile(r"clear|approv|grant|licen[sc]e|permit|receipt|review", re.I)
 _DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+_SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9_-])?\Z")
 
 
 def _safe_path(path: str) -> bool:

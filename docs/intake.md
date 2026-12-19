@@ -49,7 +49,7 @@ python -m unittest tests.intake.research_packet.test_research_packet -v
 
 - Offline only. Paths are checked as text and never opened. Links are never fetched.
 - The submitter, commit and hashes are not verified against the research repository.
-  That needs the exact-byte handoff check in #136 (CP-02.02) and the source-use
-  registry in #135 (CP-03.01); this PR does not duplicate them.
+  That needs the exact-byte handoff check merged in #136 (CP-02.02) and the
+  source-use registry in #135 (CP-03.01); this module does not duplicate them.
 - No durable store: `seen` is supplied by the caller. D-010 (runtime) is open.
 - A synthetic packet never satisfies a real gate.

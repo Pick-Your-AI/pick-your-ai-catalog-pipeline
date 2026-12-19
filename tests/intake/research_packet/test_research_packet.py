@@ -131,7 +131,7 @@ class IntakeTests(unittest.TestCase):
             self.assertIn(code, receive(raw(p), {})["errors"], key)
 
     def test_unsafe_paths_rejected(self):
-        for bad in ("../x", "/etc/passwd", "a//b", "a\\b", "nul.txt", "a/./b", "x\u0000y", ".hidden/..", "C:/x"):
+        for bad in ("../x", "/etc/passwd", "a//b", "a\\b", "nul.txt", "a/./b", "x\u0000y", ".hidden/..", "C:/x", "a.", "dir./x"):
             p = packet()
             p["source"]["files"][0]["path"] = bad
             r = receive(raw(p), {})
