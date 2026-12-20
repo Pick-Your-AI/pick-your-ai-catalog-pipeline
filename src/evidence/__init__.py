@@ -45,8 +45,9 @@ def assess(payload: dict) -> dict:
     for receipt in supporting:
         lineages.setdefault(receipt["lineage_id"], []).append(receipt)
 
+    scope = payload["scope"]
     missing_scope = [k for k in _REQUIRED_SCOPE.get(payload["claim_type"], ())
-                     if k not in payload["scope"]]
+                     if k not in scope or scope[k].strip().lower() == "unknown"]
     warnings = []
     if missing_scope:
         warnings.append("scope_unqualified")
