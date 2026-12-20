@@ -199,6 +199,28 @@ class ManifestBindingTests(unittest.TestCase):
         outputs["manifest.json"] = canonical_bytes(manifest)
         return outputs, hashlib.sha256(outputs["manifest.json"]).hexdigest()
 
+    def test_verify_rejects_invalid_catalog_records_even_with_matching_hashes(self):
+        for change in ("boolean revision", "missing payload object", "unsorted provenance"):
+            with self.subTest(change=change):
+                catalog = json.loads(self.outputs["catalog.json"])
+                index = json.loads(self.outputs["index.json"])
+                manifest = deepcopy(self.manifest)
+                record = catalog["records"][0]
+                if change == "boolean revision":
+                    # Python compares True equal to the manifest's integer revision 1.
+                    record["revision"] = index["entries"][0]["revision"] = True
+                elif change == "missing payload object":
+                    record["payload"] = None
+                else:
+                    record["provenance"].reverse()
+                    manifest["records"][0]["provenance"] = record["provenance"]
+                digest = hashlib.sha256(canonical_bytes(record)).hexdigest()
+                index["entries"][0]["sha256"] = manifest["records"][0]["sha256"] = digest
+                changed = {"catalog.json": canonical_bytes(catalog), "index.json": canonical_bytes(index)}
+                outputs, trusted = self.rebind(changed, manifest)
+                with self.assertRaises(SnapshotError):
+                    verify_snapshot(outputs, expected_manifest_sha256=trusted)
+
     def test_verify_rejects_manifest_records_that_differ_from_the_catalog(self):
         catalog = json.loads(self.outputs["catalog.json"])
         catalog["records"][0]["payload"]["sentinel"] = "changed"
