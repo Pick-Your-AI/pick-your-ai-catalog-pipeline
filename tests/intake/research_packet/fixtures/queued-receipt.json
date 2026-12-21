@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "status": "queued_for_review",
+  "packet_sha256": "549e77d136dcf313305a04d55862f42728f5d4113fccb543fc46900915a5d9a8",
+  "errors": [],
+  "rights_cleared": false,
+  "review_complete": false,
+  "submission_id": "urn:pya:synthetic:submission:one",
+  "metadata_only": true,
+  "intended_use": "internal_review"
+}
