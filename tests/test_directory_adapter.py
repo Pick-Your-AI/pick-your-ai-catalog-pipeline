@@ -333,6 +333,14 @@ class LinkReportTests(unittest.TestCase):
             assert_kind(report, "agent_framework", subject="x.sdk", crosswalk=self.crosswalk)
         self.assertTrue(assert_kind(report, "memory_store", subject="x.store", crosswalk=self.crosswalk))
 
+    def test_provisional_ref_missing_id_or_kind_is_quarantined(self):
+        for bad_ref in ({"id": "tool.fictional"}, {"kind": "tool"}, "not-a-dict"):
+            with self.subTest(bad_ref=bad_ref):
+                record = platform(element("x.sdk", "sdk_framework", ref=bad_ref))
+                report = link_record(record, "cloud-agents", SCHEMA, crosswalk=self.crosswalk, allow_provisional=True)
+                self.assertEqual(report["status"], "quarantined")
+                self.assertEqual(report["kind_links"], [])
+
     def test_application_product_has_no_kind_and_claims_derive_separate_subjects(self):
         record = application(
             claims=[claim("c1", "capability.mcp_server", ["t1"]),

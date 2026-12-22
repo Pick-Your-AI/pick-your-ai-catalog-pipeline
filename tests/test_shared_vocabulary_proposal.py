@@ -6,7 +6,7 @@ of the proposal silently, and pins the hand-back draft in
 ``docs/contracts/vocab-handback-draft.yaml`` to the Knowledge-Base #12 template shape.
 
 Nothing here changes adapter behaviour: every non-exact rule must still report
-``applied: None`` until the vocabulary is accepted. See internal-discussion #53.
+``applied: None`` until the vocabulary is accepted. See catalog-pipeline #120.
 """
 import re
 import sys

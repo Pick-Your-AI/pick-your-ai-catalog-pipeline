@@ -1,9 +1,8 @@
-# Shared vocabulary proposal for the directory crosswalk (internal-discussion #53)
+# Shared vocabulary proposal for the directory crosswalk (catalog-pipeline #120)
 
 **Status: PROPOSED, not accepted.** This document is the decision proposal for the
-first done criterion of
-[Pick-Your-AI/internal-discussion#53](https://github.com/Pick-Your-AI/internal-discussion/issues/53)
-("Shared vocabulary agreed"). It proposes accepting the `proposed` vocabulary rules in
+shared vocabulary track
+([catalog-pipeline #120](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/120)). It proposes accepting the `proposed` vocabulary rules in
 the directory crosswalk and assigns each crosswalk term a `term.*` ID attached to the
 org-wide upper ontology. It changes no rule, no adapter behaviour and no contract.
 
@@ -33,7 +32,7 @@ glossary v0.1 draft),
   shared vocabulary. Until the receiving maintainer accepts them, the adapter keeps
   reporting them as `proposed` with `applied: null`, exactly as #116 specifies.
 - It does **not** change contract v1. Adding a value to a v1 enum (for example a new
-  modality) is a contract change and goes through research #40 governance, per #53.
+  modality) is a contract change and goes through research #40 governance.
   Unmapped source terms are therefore referred, not redefined here (section 4).
 - It does **not** define Pricebook semantics. Recurring and one-time prices have no v1
   `billing_class` value; that mapping belongs to research #39.
@@ -43,8 +42,8 @@ glossary v0.1 draft),
 - It does **not** project directory records into v1 `catalog-item`s. Links stay candidate
   links, and `publication_eligible` stays `false`.
 
-Acceptance is a maintainer decision, not a merge: oxfern (receiving maintainer, named in
-#53) and CompleteDotTech (crosswalk author) accept by review. When they do, a follow-up
+Acceptance is a maintainer decision, not a merge: receiving maintainers (see
+[catalog-pipeline #122](https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/issues/122)) and CompleteDotTech (crosswalk author) accept by review. When they do, a follow-up
 commit promotes the accepted rules from `proposed` to `exact` in `crosswalk.json`, and
 the hand-back file in section 7 goes to Knowledge-Base with a `freeze_request`.
 
@@ -60,7 +59,7 @@ they are the ground this proposal stands on, not part of the decision.
 | The crosswalk links directory records to **13 of the 29 kinds**; the other 16 have no directory source. | `kind_links` (27 links) use `agent_framework, data_source, deployment_target, evaluation_suite, hosting_platform, integration, knowledge_base, mcp_server, memory_store, model, monitoring_stack, tool, training_dataset`. Never linked: `accelerator, compute_profile, context_policy, cost_policy, deployment_mode, embedding_model, fine_tuned_model, guardrail, inference_engine, model_provider, rag_pipeline, storage, training_compute, training_framework, vector_database, workload`. That is expected: directory records describe datasets, applications, papers and agent platforms, not hardware, compute or training runs. |
 | v1 modalities are exactly five lowercase values: `text, image, audio, video, structured`. | `contracts/v1/schemas/catalog-item.schema.json` at the same pinned commit: the enum appears in `spec_data_source.modalities`, `spec_workload.modalities`, `spec_model.modalities_in/out`, `spec_knowledge_base.supported_modalities` and `spec_embedding_model.supported_modalities`. |
 | Dataset modalities are **free-form strings** in the dataset schema, not an enum. Title Case is a data convention, not a schema rule. | `pick-your-ai-datasets` `schemas/dataset-record.schema.json` at `7b4622c874113367c0c4f4acbdd557ed44414c50`: `modalities` is an array of strings with `minLength: 1`. The 12 working terms (`Text, Code, Image, Video, Speech & Audio, Multimodal, Time Series, Tabular, Geospatial, Robotics, Scientific, Graph & Structured`) are the crosswalk's `modality` vocabulary, not a schema enum. |
-| Wire values are lower_snake; Title Case is for display labels only. | Merged upper ontology proposal (Knowledge-Base #5, "Units and enumerations to standardise"): "Wire values are lower_snake. Title Case is for display labels only." This resolves the #53 example directly: dataset `Text` maps to v1 `text`, and the spelling difference is a casing convention, not a second vocabulary. |
+| Wire values are lower_snake; Title Case is for display labels only. | Merged upper ontology proposal (Knowledge-Base #5, "Units and enumerations to standardise"): "Wire values are lower_snake. Title Case is for display labels only." This resolves the modality-casing example directly: dataset `Text` maps to v1 `text`, and the spelling difference is a casing convention, not a second vocabulary. |
 | Application pricing has four amount states and seven billing periods. | `pick-your-ai-applications` `schemas/pricing.schema.json` at `96b3c6d8e504008eec63118183d0c169bba35171`: `amount_status` in `known, unknown, contact_sales, custom`; `billing_period` in `one_time, day, week, month, year, usage, null`. |
 | Application claim `value_status` has six values; `evidence_grade` has four; relations have nine. | `pick-your-ai-applications` `schemas/application.schema.json` at the same commit: `value_status` in `known, unknown, not_disclosed, not_applicable, disputed, unsupported`; `evidence_grade` in `primary_documentation, vendor_claim, independent_measurement, estimate`; `relation` in `renamed_from, replaces, replaced_by, fork_of, member_of, sold_by, integrates_with, uses_model, discontinued_successor`. |
 | The pipeline's 27 `entity_kind` values are a **different list** from the 29 builder kinds. | `schemas/v0.1/catalog-record.schema.json:24` (27 values, verified). The Knowledge-Base #5 report for this repo and the upper ontology proposal both record this; it is not a conflict, it is two vocabularies with a crosswalk between them. |
@@ -209,8 +208,7 @@ through deprecation with `deprecated_by`). Its `codeowners` names
 `@Pick-Your-AI/lead-maintainers-catalog-pipeline`, the lead team named in #120-#124;
 note that this repo's `.github/CODEOWNERS` on main currently names only `@CompleteDotTech`
 and records that a repository-specific maintainer team "remains a CP-01.02 governance
-decision", and that #53 names oxfern as lead maintainer while the vocab issues name the
-team. Person-vs-team ownership is an open governance question for #122, not decided here.
+decision". Person-vs-team ownership is an open governance question for #122, not decided here.
 Its `llms` section records the honest state: this repo publishes no site or API, has no
 `llms.txt`, has no agent skills reading untrusted text, and has not adopted the
 data-quality #9 inoculation block; the synthetic fixtures are listed as injection
@@ -225,7 +223,7 @@ Run with `python -m unittest tests.test_shared_vocabulary_proposal -v`. The test
 - the adapter still reports every non-exact rule as unapplied (`applied: null`) — this
   proposal changes no behaviour;
 - the 29-kind registry is complete and every kind used by `kind_links` is one of the 29;
-- the hand-back draft parses (skipped if PyYAML is unavailable), has the five issue
+- the hand-back draft parses has the five issue
   links, lists only index paths that exist in this repo, uses well-formed `term.*` IDs
   attached to one of the 16 upper classes, and has an empty `freeze_request` with the
   reason recorded in `notes`.

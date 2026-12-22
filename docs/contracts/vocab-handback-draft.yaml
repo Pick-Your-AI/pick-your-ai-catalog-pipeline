@@ -27,7 +27,7 @@ index:
   - path: docs/contracts/directory-crosswalk.md
     what: Crosswalk decisions, coverage at the pinned commits, decisions still required
   - path: docs/contracts/shared-vocabulary-proposal.md
-    what: Decision proposal for the shared vocabulary (internal-discussion #53)
+    what: Decision proposal for the shared vocabulary (catalog-pipeline #120)
   - path: docs/ARCHITECTURE.md
     what: Prose spec, including the frozen builder contract as a consumer projection
 
@@ -163,9 +163,8 @@ freeze_request: []
 
 # CODEOWNERS: who must review changes to this file and to these terms.
 # Names the lead team from catalog-pipeline #120-#124. Note: this repo's
-# .github/CODEOWNERS currently names only @CompleteDotTech, and internal-discussion
-# #53 names oxfern as lead maintainer while the vocab issues name the team.
-# Person-vs-team ownership is open under catalog-pipeline #122, not decided here.
+# .github/CODEOWNERS currently names @CompleteDotTech; person-vs-team
+# ownership is open under catalog-pipeline #122, not decided here.
 codeowners:
   - "@Pick-Your-AI/lead-maintainers-catalog-pipeline"
 

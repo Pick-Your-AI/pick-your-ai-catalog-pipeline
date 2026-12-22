@@ -244,7 +244,7 @@ def _agent_platform(crosswalk, record):
         facts.append({"subject": element["element_id"], "role": element["role"]})
         ref = element["research_catalog_ref"]
         if ref:
-            refs.append({"subject": element["element_id"], **ref})
+            refs.append({"subject": element["element_id"], **ref, "id": ref["id"], "kind": ref["kind"]})
         links += [{"url": item["source_uri"], "role": element["role"], "accessed_on": None,
                    "availability": "not_recorded", "register_id": item.get("register_id")}
                   for item in element["evidence"]]
