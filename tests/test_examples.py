@@ -12,6 +12,8 @@ import sys
 import tracemalloc
 import unittest
 
+from tests.subprocess_environment import child_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("example_validation", ROOT / "scripts/validate_examples.py")
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -104,8 +106,7 @@ class ExampleBoundaryTests(unittest.TestCase):
         # Preserve the runner's tracer. A dedicated child owns its measurement
         # tracer even when its startup hook enables tracing before this command.
         if tracemalloc.is_tracing():
-            env = dict(os.environ)
-            env.pop("PYTHONTRACEMALLOC", None)
+            env = child_environment()
             command = [sys.executable, "-c",
                        "import json, tracemalloc; "
                        "from tests.test_examples import _measure_date_rejection; "
@@ -138,10 +139,8 @@ class ExampleBoundaryTests(unittest.TestCase):
                 "tracemalloc.start()\n"
             )
             (Path(directory) / "sitecustomize.py").write_text(startup)
-            env = dict(os.environ)
-            env.pop("PYTHONTRACEMALLOC", None)
-            env["CATALOG_FIXTURE_STARTUPS"] = "0"
-            env["PYTHONPATH"] = directory + os.pathsep + env.get("PYTHONPATH", "")
+            py_path = directory + os.pathsep + os.environ.get("PYTHONPATH", "")
+            env = child_environment(CATALOG_FIXTURE_STARTUPS="0", PYTHONPATH=py_path)
             command = [sys.executable, "-m", "unittest",
                        "tests.test_examples.ExampleBoundaryTests.test_direct_gate_bounds_date_rejection_diagnostics"]
             result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
@@ -555,8 +554,7 @@ class ExampleBoundaryTests(unittest.TestCase):
         # Shared-reference Python containers are not JSON wire data, but the
         # directly callable fixture guard must not amplify pending allocations.
         if tracemalloc.is_tracing():
-            env = dict(os.environ)
-            env.pop("PYTHONTRACEMALLOC", None)
+            env = child_environment()
             command = [sys.executable, "-c",
                        "import json, tracemalloc; "
                        "from tests.test_examples import _measure_pending_fixture_work; "

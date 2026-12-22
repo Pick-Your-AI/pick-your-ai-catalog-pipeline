@@ -1,6 +1,5 @@
 """Synthetic offline regression: reject excessive nodes before JSON materialization."""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
+from tests.subprocess_environment import child_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,8 +57,7 @@ class PreparseNodeBudgetTests(unittest.TestCase):
         # 20k synthetic array levels fit the byte and node budgets but violate
         # the configured depth limit. Reject before creating a large stack.
         was_tracing = tracemalloc.is_tracing()
-        env = dict(os.environ)
-        env.pop("PYTHONTRACEMALLOC", None)
+        env = child_environment()
         command = [sys.executable, "-c", "\n".join((
             "import json, tracemalloc",
             "from unittest.mock import patch",

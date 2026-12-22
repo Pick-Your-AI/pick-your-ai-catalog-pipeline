@@ -12,11 +12,20 @@ from tests.subprocess_environment import child_environment
 class ChildEnvironmentTests(unittest.TestCase):
     def test_windows_startup_variables_are_allowlisted(self):
         parent = {"SYSTEMROOT": r"C:\Windows", "TEMP": r"C:\Temp",
+                  "PYTHONUSERBASE": r"C:\UserBase",
                   "SYNTHETIC_PRIVATE_MARKER": "fixture", "PYTHONTRACEMALLOC": "1"}
-        with patch("tests.subprocess_environment.os.name", "nt"), patch.dict(os.environ, parent, clear=True):
-            env = child_environment(PYTHONDONTWRITEBYTECODE="1")
+        with patch.dict(os.environ, parent, clear=True):
+            env = child_environment(platform="nt", PYTHONDONTWRITEBYTECODE="1")
         self.assertEqual(env, {"SYSTEMROOT": parent["SYSTEMROOT"], "TEMP": parent["TEMP"],
+                               "PYTHONUSERBASE": parent["PYTHONUSERBASE"],
                                "PYTHONDONTWRITEBYTECODE": "1"})
+
+    def test_posix_startup_variables_include_pythonuserbase(self):
+        parent = {"HOME": "/tmp/home", "PYTHONUSERBASE": "/tmp/base",
+                  "SYNTHETIC_PRIVATE_MARKER": "fixture", "PYTHONTRACEMALLOC": "1"}
+        with patch.dict(os.environ, parent, clear=True):
+            env = child_environment(platform="posix")
+        self.assertEqual(env, {"HOME": parent["HOME"], "PYTHONUSERBASE": parent["PYTHONUSERBASE"]})
 
     def test_unapproved_override_is_rejected(self):
         with self.assertRaises(ValueError):

@@ -2,12 +2,16 @@
 import os
 
 
-def child_environment(**overrides):
+def child_environment(*, platform=None, **overrides):
     # Python on Windows needs SystemRoot for components such as Winsock.
-    # HOME/USERPROFILE permits dependencies installed in the user's site.
-    names = (("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA")
-             if os.name == "nt" else ("HOME", "TMPDIR"))
-    allowed_overrides = {"PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PYTHONHASHSEED", "TZ", "LC_ALL"}
+    # HOME/USERPROFILE and PYTHONUSERBASE permit user-site validation deps.
+    target_platform = os.name if platform is None else platform
+    names = (("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "PYTHONUSERBASE")
+             if target_platform == "nt" else ("HOME", "TMPDIR", "PYTHONUSERBASE"))
+    allowed_overrides = {
+        "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PYTHONHASHSEED", "TZ", "LC_ALL",
+        "CATALOG_FIXTURE_STARTUPS",
+    }
     if overrides.keys() - allowed_overrides:
         raise ValueError("Unsupported child environment override")
     env = {name: os.environ[name] for name in names if name in os.environ}
