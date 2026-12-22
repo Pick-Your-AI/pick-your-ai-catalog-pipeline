@@ -12,6 +12,12 @@ of every fixture. The release fixture has `publication_eligible: false`, no
 real approvals, and no signature. Its checksum checks establish byte identity
 only.
 
+`synthetic/source-decisions.json` is the CP-03.01 source-and-use decision
+registry fixture. It holds fictional decisions that show per-operation and
+per-field scope, supersession, a field exclusion, a conditional grant, a
+public-availability record that cannot clear a use, and a standing exclusion.
+See [docs/source-governance.md](../docs/source-governance.md).
+
 Run `python scripts/validate_examples.py` and
 `python -m unittest discover -s tests -v` to verify positive conformance and the
 rejection cases. Keep each fixture's `synthetic: true` marker through derived
