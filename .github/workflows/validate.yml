@@ -29,3 +29,23 @@ jobs:
         run: python scripts/render_docs.py --check
       - name: Run meaningful positive and negative tests
         run: python -m unittest discover -s tests -v
+  windows-tests:
+    # #188: the version-lifecycle and isolated-subprocess failures only showed
+    # on a Windows checkout with core.autocrlf=true. Run the unit suite there.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: Check out with CRLF conversion, as a default Windows clone does
+        run: git config --global core.autocrlf true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-validation.txt
+      - name: Install validation dependencies
+        run: python -m pip install -r requirements-validation.txt
+      - name: Run meaningful positive and negative tests
+        run: python -m unittest discover -s tests -v

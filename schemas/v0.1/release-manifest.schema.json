@@ -15,7 +15,7 @@
     "id": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+      "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
     },
     "revision": {
       "type": "integer",
@@ -45,17 +45,17 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^examples/[a-z0-9-]+\\.json$"
+            "pattern": "^examples/[a-z0-9-]+\\.json$(?![\\s\\S])"
           },
           "sha256": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^[0-9a-f]{64}$"
+            "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
           },
           "record_id": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
           },
           "revision": {
             "type": "integer",
@@ -76,7 +76,7 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+        "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
       },
       "minItems": 1,
       "uniqueItems": true
@@ -90,7 +90,7 @@
           "reviewer_ref": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
           },
           "scope": {
             "type": "string",
@@ -99,7 +99,7 @@
           "receipt_ref": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$"
+            "pattern": "^urn:pya:[a-z0-9][a-z0-9:._-]+$(?![\\s\\S])"
           }
         },
         "required": [

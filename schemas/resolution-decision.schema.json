@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pick-your-ai/schemas/resolution-decision.schema.json",
+  "title": "Entity resolution decision draft",
+  "description": "Synthetic draft only. One append-only merge, split or undo decision. A synthetic decision is not an independent review.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "decision_id", "action", "reviewer_ref", "evidence_refs"],
+  "properties": {
+    "schema_version": {"const": "resolution-decision-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "decision_id": {"type": "string", "pattern": "^urn:pya:synthetic:resolution:[a-z0-9][a-z0-9:._-]{0,119}$"},
+    "action": {"enum": ["merge", "split", "undo"]},
+    "survivor_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}$"},
+    "alias_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}$"},
+    "undoes": {"type": "string", "pattern": "^urn:pya:synthetic:resolution:[a-z0-9][a-z0-9:._-]{0,119}$"},
+    "reviewer_ref": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}$"},
+    "evidence_refs": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}$"}}
+  }
+}

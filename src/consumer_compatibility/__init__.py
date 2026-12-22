@@ -13,7 +13,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 SCHEMA_PATH = (Path(__file__).resolve().parents[2]
-               / "schemas" / "v0.1" / "consumer-compatibility.schema.json")
+               / "schemas" / "consumer-compatibility.schema.json")
 _SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 Draft202012Validator.check_schema(_SCHEMA)
 _VALIDATOR = Draft202012Validator(_SCHEMA)

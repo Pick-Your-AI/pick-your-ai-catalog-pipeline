@@ -181,7 +181,8 @@ class Ledger:
             return checked[claim_id]
         if claim_id in path:
             _fail("calculation lineage contains a cycle")
-        if len(path) >= MAX_DEPTH:
+        # A direct observation at MAX_DEPTH adds no further calculation step.
+        if len(path) > MAX_DEPTH:
             _fail("calculation lineage is too deep")
         height = 0
         basis = self._claims[claim_id]["basis"]
