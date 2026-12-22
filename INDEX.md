@@ -19,6 +19,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Artifact delivery](docs/artifact-delivery.md), [delivery index schema](schemas/delivery-index.schema.json) | Exact-version index, hash and range checks; no pointer or mirror. |
 | [Environment contract](docs/environment-contract.md) | Draft synthetic environment configuration checks; production is refused while D-010 and D-015 are open. |
 | [Quarantine](docs/runbooks/quarantine.md), [disposition schema](schemas/disposition.schema.json), [audit chain](docs/audit-chain.md) | Refusal/re-entry states and artifact-identity receipts. |
+| [Review workflow](docs/review-workflow.md), [review decision schema](schemas/review-decision.schema.json) | Draft synthetic review states, scoped decisions and stale-approval rules; not a real review gate. |
 | [Architecture](docs/ARCHITECTURE.md), [research handoffs](docs/RESEARCH_HANDOFFS.md) | Authority boundaries, claims, rights and consumer acceptance. |
 | [Deployment decision packet](docs/deployment-decision-packet.md) | CP-01.04 workload, trust boundaries, options and prerequisites; D-010 and D-015 stay awaiting decision. |
 | [Backlog](planning/project-backlog.json), [decisions](planning/decision-register.json), [coverage](planning/coverage-matrix.json), [release baseline](planning/release-manifest.json) | Stable local scope and decisions. Live issue state and ownership require GitHub readback. |
