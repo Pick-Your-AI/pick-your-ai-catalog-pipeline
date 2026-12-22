@@ -3,7 +3,6 @@ from copy import deepcopy
 import gzip
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +10,7 @@ import tempfile
 import unittest
 
 from jsonschema import Draft202012Validator
+from tests.subprocess_environment import child_environment
 
 from src.publication.build import (BUILD_VERSION, SnapshotError, build_snapshot,
                                    canonical_bytes, deterministic_gzip, verify_snapshot)
@@ -65,19 +65,8 @@ class ReproducibleBuildTests(unittest.TestCase):
         for seed, zone, locale in (("0", "UTC", "C"), ("12345", "Asia/Tokyo", "C.UTF-8"),
                                    ("random", "America/Lima", "POSIX")):
             with tempfile.TemporaryDirectory() as cwd:
-                # Merge into the parent environment instead of replacing
-                # it: a replaced environment drops variables the child
-                # interpreter needs to start on some platforms (SystemRoot
-                # on Windows) (#188). No -I: isolated mode also drops the
-                # user site-packages, where a developer machine may have
-                # installed the validation dependencies (jsonschema), and
-                # it ignores the PYTHONHASHSEED set below, so the child
-                # died with ModuleNotFoundError before building (#188).
-                # The per-run seed, time zone and locale are still set
-                # explicitly, and the repository is still put first on
-                # sys.path by the child's own insert.
-                env = {**os.environ, "PYTHONHASHSEED": seed,
-                       "TZ": zone, "LC_ALL": locale, "PYTHONPATH": str(ROOT)}
+                env = child_environment(PYTHONHASHSEED=seed, TZ=zone, LC_ALL=locale,
+                                        PYTHONPATH=str(ROOT))
                 run = subprocess.run([sys.executable, "-c",
                                       "import sys;sys.path.insert(0,%r);" % str(ROOT) + script,
                                       str(FIXTURE)], cwd=cwd, env=env, check=True,
@@ -370,11 +359,9 @@ class RejectionTests(unittest.TestCase):
         # where a developer machine may have installed the validation
         # dependencies (jsonschema), so the child died with
         # ModuleNotFoundError before reaching canonical_bytes (#188).
-        # The script imports only stdlib plus this repository (inserted
-        # explicitly above), so it needs no isolation from the parent
-        # environment.
+        # The child gets only the platform variables needed for startup.
         subprocess.run([sys.executable, "-c", script, str(ROOT)], check=True,
-                       capture_output=True, text=True, timeout=30)
+                       env=child_environment(), capture_output=True, text=True, timeout=30)
         shared = [1]
         self.assertEqual(canonical_bytes({"a": shared, "b": shared}),
                          b'{"a":[1],"b":[1]}\n')
