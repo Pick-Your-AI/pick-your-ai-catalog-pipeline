@@ -1,0 +1,24 @@
+{
+  "schema_version": "manual-submission-draft-0.1.0",
+  "synthetic": true,
+  "submission_id": "urn:pya:synthetic:submission:one",
+  "submitter": {
+    "authority_id": "urn:pya:synthetic:authority:one",
+    "claimed_role": "researcher"
+  },
+  "source": {
+    "repository": "https://example.invalid/synthetic-research",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "files": [
+      {
+        "path": "source-metadata.json",
+        "sha256": "159728c577773fe46809ee6be4efa94de08eedee8761309b71e4a72050c0b988",
+        "size_bytes": 124
+      }
+    ]
+  },
+  "intended_use": "internal_review",
+  "source_use_ref": "urn:pya:synthetic:rights:fictional-lab:1",
+  "evidence_limitations": "The repository and commit are fictional. The included synthetic metadata supplies the file bytes for this example.",
+  "metadata_only": true
+}
