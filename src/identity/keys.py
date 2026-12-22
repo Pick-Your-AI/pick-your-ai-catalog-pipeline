@@ -245,6 +245,11 @@ def relabel(record: dict, display_name: str, *, slugs=None) -> dict:
     was previously in ``aliases``, it is removed from ``aliases``. The input
     record is not modified.
     """
+    errors = validate_identity(record)
+    if errors:
+        raise IdentityError(errors[0])
+    if slugs is not None and type(slugs) is not list:
+        raise IdentityError("label_format")
     renamed = copy.deepcopy(record)
     labels = renamed["labels"]
     previous = labels["display_name"]

@@ -245,6 +245,15 @@ class LabelAndHistoryTests(unittest.TestCase):
             [artifact_ref["target_id"]],
         )
 
+    def test_relabel_rejects_malformed_record_or_slugs_with_identity_error(self):
+        valid = by_id(registry(), U + "model_release:alpha-orbit-2")
+        with self.assertRaises(IdentityError):
+            relabel({}, "Orbit Two")
+        with self.assertRaises(IdentityError):
+            relabel("x", "Orbit Two")
+        with self.assertRaises(IdentityError):
+            relabel(valid, "Orbit Two", slugs=5)
+
     def test_labels_never_resolve_as_ids(self):
         with self.assertRaises(IdentityError):
             resolve(registry(), "Orbit 2")

@@ -8,7 +8,7 @@ Files:
 
 - [Identity schema](../schemas/entity-identity.schema.json), version `entity-identity-draft-0.1.0`.
 - [Identity module](../src/identity/keys.py), with the rules that JSON Schema cannot check.
-- [Synthetic identity cases](../examples/synthetic/identity-cases.json): accepted identities, rejected cases and one historical reference.
+- [Synthetic identity cases](../examples/synthetic/identity-cases.json): accepted identities, rejected cases and two historical references (a release and an artifact).
 - [Tests](../tests/identity/test_identity_keys.py).
 
 ## Three separate things
@@ -102,7 +102,7 @@ python -m unittest tests.identity.test_identity_keys -v
 
 `validate_examples.py` checks that each accepted identity passes the schema
 and the collection rules, that each rejected case fails with exactly its
-expected code, and that the historical reference resolves by stable ID.
+expected code, and that the historical references resolve by stable ID.
 
 ## Open points and limits
 
