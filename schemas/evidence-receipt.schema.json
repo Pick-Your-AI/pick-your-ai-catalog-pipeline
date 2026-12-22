@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pick-Your-AI/pick-your-ai-catalog-pipeline/blob/main/schemas/evidence-receipt.schema.json",
+  "title": "Synthetic draft evidence receipt (CP-06.03)",
+  "description": "Offline draft. Synthetic identifiers only. A receipt identifies evidence; it never contains restricted content and grants no rights.",
+  "$defs": {
+    "identifier": {"type": "string", "maxLength": 73, "pattern": "^synthetic:[a-z0-9][a-z0-9-]{0,62}$(?![\\s\\S])"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "date": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$(?![\\s\\S])"},
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_id", "visibility", "sha256", "size_bytes", "retention"],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/identifier"},
+        "visibility": {"enum": ["public_reference", "protected", "transformation_receipt"]},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size_bytes": {"type": "integer", "minimum": 0, "maximum": 1073741824},
+        "retention": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "redaction_required"],
+          "properties": {
+            "status": {"enum": ["retained", "expired", "unavailable", "not_retained"]},
+            "allowed_until": {"$ref": "#/$defs/date"},
+            "redaction_required": {
+              "type": "boolean",
+              "description": "Withhold this artifact's hash and size from the public projection."
+            }
+          }
+        }
+      }
+    }
+  },
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "receipt_id", "research_commit", "access_path", "observation_ids", "artifacts"],
+  "properties": {
+    "schema_version": {"const": "0.1-draft"},
+    "synthetic": {"const": true},
+    "receipt_id": {"$ref": "#/$defs/identifier"},
+    "research_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$(?![\\s\\S])"},
+    "access_path": {"enum": ["unknown", "none", "synthetic_local_fixture"]},
+    "observation_ids": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+    "artifacts": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/artifact"}}
+  }
+}

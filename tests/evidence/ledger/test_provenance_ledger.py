@@ -39,6 +39,7 @@ class TraversalTests(unittest.TestCase):
         self.assertEqual(len(traces), 4)
         for trace in traces:
             with self.subTest(path=trace["path"]):
+                self.assertEqual(trace["release_id"], REL)
                 self.assertTrue(trace["observations"])
                 for obs in trace["observations"]:
                     self.assertTrue(obs["source"]["source_id"].startswith(U))
@@ -141,6 +142,14 @@ class RejectionTests(unittest.TestCase):
         claim(data, 4)["basis"]["input_claim_ids"] = [SENTINEL]
         self.assert_rejected(data, "missing input claim")
 
+    def test_release_field_rejects_invalid_release_ids(self):
+        for release_id in ("offline-test-release", U, U + "a" * 142):
+            with self.subTest(release_id=release_id):
+                data = bundle()
+                data["release_fields"][0]["release_id"] = release_id
+                error = self.assert_rejected(data, "invalid synthetic release field")
+                self.assertEqual(str(error), "invalid synthetic release field")
+
     def test_release_field_with_missing_claim(self):
         data = bundle()
         data["release_fields"][0]["claim_id"] = SENTINEL
@@ -234,13 +243,26 @@ class RejectionTests(unittest.TestCase):
         data["claims"].append(calc("8", "spec.b", [f"{R}:claim:7"]))
         self.assert_rejected(data, "cycle")
 
-    def test_depth_limit(self):
-        data = bundle()
-        previous = f"{R}:claim:3"
-        for n in range(10, 10 + MAX_DEPTH + 1):
-            data["claims"].append(calc(str(n), f"spec.d{n}", [previous]))
-            previous = f"{R}:claim:{n}"
-        self.assert_rejected(data, "too deep")
+    def test_depth_limit_is_independent_of_claim_order(self):
+        for depth in (MAX_DEPTH - 1, MAX_DEPTH, MAX_DEPTH + 1):
+            data = bundle()
+            leaf = current = claim(data, 3)
+            for n in range(10, 10 + depth):
+                current = calc(str(n), f"spec.d{n}", [current["claim_id"]])
+                data["claims"].append(current)
+            data["release_fields"].append({"release_id": REL, "record_id": R,
+                                           "path": current["path"], "claim_id": current["claim_id"]})
+            for derived_first in (False, True):
+                with self.subTest(depth=depth, derived_first=derived_first):
+                    if derived_first:
+                        data["claims"].reverse()
+                    if depth > MAX_DEPTH:
+                        self.assert_rejected(data, "too deep")
+                    else:
+                        trace = load(data).trace(REL, R, current["path"])
+                        self.assertEqual(len(trace["transformations"]), depth)
+                        self.assertEqual(trace["observations"][0]["observation_id"],
+                                         leaf["basis"]["observation_id"])
 
     def test_duplicate_identities(self):
         data = bundle()

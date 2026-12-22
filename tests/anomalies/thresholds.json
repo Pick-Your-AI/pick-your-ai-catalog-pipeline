@@ -1,0 +1,8 @@
+{
+  "synthetic": true,
+  "note": "Synthetic test thresholds only. They are not source-specific evidence and must not be used for any real source.",
+  "thresholds": {
+    "urn:pya:synthetic:source:a|price": {"max_ratio": "2.0"},
+    "urn:pya:synthetic:source:a|measurement": {"min": "1", "max": "10000000"}
+  }
+}

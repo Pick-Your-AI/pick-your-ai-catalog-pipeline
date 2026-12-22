@@ -65,9 +65,20 @@ class ReproducibleBuildTests(unittest.TestCase):
         for seed, zone, locale in (("0", "UTC", "C"), ("12345", "Asia/Tokyo", "C.UTF-8"),
                                    ("random", "America/Lima", "POSIX")):
             with tempfile.TemporaryDirectory() as cwd:
-                env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": seed,
+                # Merge into the parent environment instead of replacing
+                # it: a replaced environment drops variables the child
+                # interpreter needs to start on some platforms (SystemRoot
+                # on Windows) (#188). No -I: isolated mode also drops the
+                # user site-packages, where a developer machine may have
+                # installed the validation dependencies (jsonschema), and
+                # it ignores the PYTHONHASHSEED set below, so the child
+                # died with ModuleNotFoundError before building (#188).
+                # The per-run seed, time zone and locale are still set
+                # explicitly, and the repository is still put first on
+                # sys.path by the child's own insert.
+                env = {**os.environ, "PYTHONHASHSEED": seed,
                        "TZ": zone, "LC_ALL": locale, "PYTHONPATH": str(ROOT)}
-                run = subprocess.run([sys.executable, "-I", "-c",
+                run = subprocess.run([sys.executable, "-c",
                                       "import sys;sys.path.insert(0,%r);" % str(ROOT) + script,
                                       str(FIXTURE)], cwd=cwd, env=env, check=True,
                                      capture_output=True, text=True, timeout=60)
@@ -187,6 +198,28 @@ class ManifestBindingTests(unittest.TestCase):
             for name in ("catalog.json", "catalog.json.gz", "index.json")]
         outputs["manifest.json"] = canonical_bytes(manifest)
         return outputs, hashlib.sha256(outputs["manifest.json"]).hexdigest()
+
+    def test_verify_rejects_invalid_catalog_records_even_with_matching_hashes(self):
+        for change in ("boolean revision", "missing payload object", "unsorted provenance"):
+            with self.subTest(change=change):
+                catalog = json.loads(self.outputs["catalog.json"])
+                index = json.loads(self.outputs["index.json"])
+                manifest = deepcopy(self.manifest)
+                record = catalog["records"][0]
+                if change == "boolean revision":
+                    # Python compares True equal to the manifest's integer revision 1.
+                    record["revision"] = index["entries"][0]["revision"] = True
+                elif change == "missing payload object":
+                    record["payload"] = None
+                else:
+                    record["provenance"].reverse()
+                    manifest["records"][0]["provenance"] = record["provenance"]
+                digest = hashlib.sha256(canonical_bytes(record)).hexdigest()
+                index["entries"][0]["sha256"] = manifest["records"][0]["sha256"] = digest
+                changed = {"catalog.json": canonical_bytes(catalog), "index.json": canonical_bytes(index)}
+                outputs, trusted = self.rebind(changed, manifest)
+                with self.assertRaises(SnapshotError):
+                    verify_snapshot(outputs, expected_manifest_sha256=trusted)
 
     def test_verify_rejects_manifest_records_that_differ_from_the_catalog(self):
         catalog = json.loads(self.outputs["catalog.json"])
@@ -333,7 +366,14 @@ class RejectionTests(unittest.TestCase):
                   " try:\n  canonical_bytes(v)\n except SnapshotError as e:\n"
                   "  assert e.__cause__ is None and str(e)=='Value has no canonical JSON form'\n"
                   " else:\n  raise SystemExit(2)\n")
-        subprocess.run([sys.executable, "-I", "-c", script, str(ROOT)], check=True,
+        # No -I here: isolated mode also drops the user site-packages,
+        # where a developer machine may have installed the validation
+        # dependencies (jsonschema), so the child died with
+        # ModuleNotFoundError before reaching canonical_bytes (#188).
+        # The script imports only stdlib plus this repository (inserted
+        # explicitly above), so it needs no isolation from the parent
+        # environment.
+        subprocess.run([sys.executable, "-c", script, str(ROOT)], check=True,
                        capture_output=True, text=True, timeout=30)
         shared = [1]
         self.assertEqual(canonical_bytes({"a": shared, "b": shared}),

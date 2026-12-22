@@ -120,9 +120,8 @@ class EvidenceGradeTests(unittest.TestCase):
                            method_documented=True, conditions_documented=True)
         # A purported reproduction of an unspecified workload cannot count
         # as reproduction of the benchmark claim, even in a synthetic draft.
-        result = assess(assessment("benchmark",
-                                   {"version": "v1", "runtime": "synthetic-runtime"},
-                                   [proposed]))
+        scope = {"version": "v1", "runtime": "synthetic-runtime"}
+        result = assess(assessment("benchmark", scope, [proposed]))
         self.assertEqual(result["proposed_evidence_state"], "unknown")
         self.assertEqual(result["independent_reproduction_lineage_count"], 0)
         self.assertEqual(result["supporting_lineage_count"], 1)
@@ -130,6 +129,18 @@ class EvidenceGradeTests(unittest.TestCase):
         self.assertEqual(result["warnings"], ["scope_unqualified"])
         self.assertFalse(result["publication_eligible"] or result["rights_cleared"]
                          or result["assessment_authorized"])
+
+        for workload in ("unknown", "Unknown", "UNKNOWN "):
+            with self.subTest(workload=workload):
+                claim = assessment("benchmark", dict(scope, workload=workload), [proposed])
+                self.assertEqual(assess(claim), result)
+
+    def test_unknown_in_a_label_or_optional_field_keeps_qualified_scope(self):
+        scope = {"version": "v1", "runtime": "local", "workload": "unknown-token-rate",
+                 "region": "unknown"}
+        result = assess(assessment("benchmark", scope, [receipt()]))
+        self.assertEqual(result["proposed_evidence_state"], "source_checked")
+        self.assertEqual(result["warnings"], [])
 
     def test_scoped_benchmark_vendor_claim_not_reproduction(self):
         result = assess(assessment("benchmark", {"version": "v1", "runtime": "local", "workload": "prefill"},

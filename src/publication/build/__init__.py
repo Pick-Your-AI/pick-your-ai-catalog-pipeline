@@ -201,7 +201,8 @@ def _decisions(value: object) -> tuple[dict, list[str], int]:
     return accepted, sorted(accepted.values()), excluded
 
 
-def _records(value: object, accepted: dict) -> list[dict]:
+def _records(value: object) -> list[dict]:
+    """Validate and canonicalize records shared by source sets and built catalogs."""
     if type(value) is not list or not 1 <= len(value) <= MAX_RECORDS:
         raise SnapshotError("Expected a bounded record list")
     by_id: dict[str, dict] = {}
@@ -210,11 +211,9 @@ def _records(value: object, accepted: dict) -> list[dict]:
     for raw in value:
         item = _exact_keys(raw, required)
         identity = _identifier(item["id"])
-        revision = _revision(item["revision"])
+        _revision(item["revision"])
         if identity in by_id:
             raise SnapshotError("A record identity appears more than once")
-        if (identity, revision) not in accepted:
-            raise SnapshotError("Record revision lacks an accepted decision")
         provenance = item["provenance"]
         if type(provenance) is not list or not provenance:
             raise SnapshotError("Record provenance is missing")
@@ -230,8 +229,6 @@ def _records(value: object, accepted: dict) -> list[dict]:
             raise SnapshotError("Record payload must be an object")
         # Provenance is a set of references; notices keep their given order.
         by_id[identity] = dict(item, provenance=sorted(provenance))
-    if len(by_id) != len(accepted):
-        raise SnapshotError("An accepted decision has no matching record")
     return [by_id[key] for key in sorted(by_id)]
 
 
@@ -268,7 +265,11 @@ def build_snapshot(source: bytes) -> dict[str, bytes]:
     components = _component_revisions(data["component_revisions"])
     schema_versions = _schema_versions(data["schema_versions"])
     accepted, decision_ids, excluded = _decisions(data["decisions"])
-    records = _records(data["records"], accepted)
+    records = _records(data["records"])
+    if any((r["id"], r["revision"]) not in accepted for r in records):
+        raise SnapshotError("Record revision lacks an accepted decision")
+    if len(records) != len(accepted):
+        raise SnapshotError("An accepted decision has no matching record")
     # The source digest covers the normalized set, so list order is not significant.
     normalized_source = dict(
         data, records=records,
@@ -380,19 +381,9 @@ def _catalog_records(body: bytes) -> list[dict]:
     if (type(catalog) is not dict
             or set(catalog) != {"schema_version", "synthetic", "records"}
             or catalog["schema_version"] != CATALOG_SCHEMA_VERSION
-            or catalog["synthetic"] is not True
-            or type(catalog["records"]) is not list
-            or not 1 <= len(catalog["records"]) <= MAX_RECORDS):
+            or catalog["synthetic"] is not True):
         raise SnapshotError("Catalog is not a canonical synthetic catalog")
-    if canonical_bytes(catalog) != body:
+    records = _records(catalog["records"])
+    if canonical_bytes(dict(catalog, records=records)) != body:
         raise SnapshotError("Catalog is not a canonical synthetic catalog")
-    required = {"id", "revision", "provenance", "rights_projection_ref",
-                "notices", "payload"}
-    ids = []
-    for record in catalog["records"]:
-        if type(record) is not dict or set(record) != required:
-            raise SnapshotError("Catalog is not a canonical synthetic catalog")
-        ids.append(_identifier(record["id"]))
-    if ids != sorted(set(ids)):
-        raise SnapshotError("Catalog is not a canonical synthetic catalog")
-    return catalog["records"]
+    return records
