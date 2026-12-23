@@ -9,9 +9,9 @@ Work item: CP-03.03. This is a draft for offline code. It publishes nothing and 
 - Each field is checked on its own, with its own sources. A shared source list does not clear another field.
 - A field that is not allowed for the channel is withheld and listed in `withheld` with a fixed reason code.
 - A derived field also needs every listed input field to be published.
-- A field needs every notice its decisions require. Each notice needs credit, link (https), license and change indication. A missing or incomplete notice withholds the field. Notices are never invented.
+- A field needs every notice its decisions require. Each notice needs credit, link (https), license and change indication. Credit, license and change indication must each contain non-whitespace text. A missing or incomplete notice withholds the field. Notices are never invented.
 - If a mandatory field is withheld, the whole record is rejected.
-- `verify_notices` checks that a compressed, cached or translated copy still carries each notice. A translation may change only the change-indication text, and that text must not be empty.
+- `verify_notices` checks that a compressed, cached or translated copy still carries each notice. A translation may change only the change-indication text, and that text must contain a non-whitespace character.
 
 ## Draft channel mapping
 
