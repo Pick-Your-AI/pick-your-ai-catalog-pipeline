@@ -78,6 +78,38 @@ class PipelineRecordTests(unittest.TestCase):
         self.assertTrue(any("duplicate record revision" in message
                             for message in self.check(self.records + [self.records[0]])))
 
+    def test_provenance_requires_calendar_valid_utc_timestamps(self):
+        record = self.records[0]
+        for observed_at, valid in (("2024-02-29T12:00:00Z", True),
+                                   ("2024-02-29T12:00:00.123Z", True),
+                                   ("2026-99-99T99:99:99Z", False),
+                                   ("2026-02-29T12:00:00Z", False),
+                                   ("not a timestamp Z", False)):
+            with self.subTest(observed_at=observed_at):
+                changed = {**record, "relationships": [],
+                           "provenance": [{**record["provenance"][0], "observed_at": observed_at}]}
+                self.assertEqual(not self.check([changed]), valid)
+        text = {"state": "known", "value": {"type": "text", "data": "fictional season"}}
+        self.assertEqual(self.check([{**record, "relationships": [],
+                                      "fields": {"demo.updated_at": text}}]), [])
+
+    def test_supersedes_requires_a_lower_revision_of_the_same_record(self):
+        first = {**self.records[0], "revision": 1, "relationships": []}
+        second = {**first, "revision": 2}
+        other = {**first, "id": first["id"] + ":other"}
+
+        def errors(record, target, *rest):
+            link = {"relation": "supersedes", "target_id": target["id"], "target_revision": target["revision"]}
+            return self.check([{**record, "relationships": [link]}, *rest])
+
+        self.assertEqual(errors(second, first, first), [])
+        for message, record, target, rest in (
+                ("record targets itself", first, first, ()),
+                ("lower revision of the same id", first, second, (second,)),
+                ("lower revision of the same id", second, other, (other,))):
+            with self.subTest(message=message, target=target["id"]):
+                self.assertTrue(any(message in error for error in errors(record, target, *rest)))
+
     def test_extensions_reject_unreserved_namespaces(self):
         valid = self.record("tool")
         self.assertEqual(self.check([valid]), [])

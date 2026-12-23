@@ -14,14 +14,15 @@ mapping, accepted schema decision or source-use grant.
 A record's logical `id` persists across its positive integer revisions.
 `(id, revision)` identifies an exact record, including in relationship targets.
 The fixture validator requires each pair to occur once and all relationship
-targets to resolve to exact revisions in the collection. Integers are limited
+targets to resolve to exact revisions in the collection. A record cannot target
+itself, and `supersedes` must point to a lower revision of the same `id`. Integers are limited
 to the range that can be represented exactly by common IEEE 754 consumers.
 The schema recognizes a closed entity-kind set. Benchmark suites, runs and
 results each have their own IDs and revisions. The example run points to its
 suite and the result points to the run.
 
 A provenance entry carries the source and material identifiers, source revision,
-UTC observation time and reserved fixture locator. The collection validator
+calendar-valid UTC observation time ending in `Z`, and reserved fixture locator. The collection validator
 does not open source locators. Verified source custody, field-level evidence and
 permission to publish remain separate decisions.
 

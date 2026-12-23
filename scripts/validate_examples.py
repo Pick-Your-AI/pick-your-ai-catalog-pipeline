@@ -285,9 +285,19 @@ def pipeline_example_errors(root):
     if len(revisions) != len(records):
         errors.append(f"{PIPELINE_EXAMPLE}: duplicate record revision")
     for index, record in enumerate(records):
+        location = f"{PIPELINE_EXAMPLE}: {index}/"
+        # Only provenance: a typed field may legitimately be named "*_at".
+        if not all(_valid_utc_timestamp(entry["observed_at"]) for entry in record["provenance"]):
+            errors.append(location + "provenance: invalid explicit UTC timestamp")
         for link in record.get("relationships", []):
-            if (link["target_id"], link["target_revision"]) not in revisions:
-                errors.append(f"{PIPELINE_EXAMPLE}: {index}/relationships: unlisted target revision")
+            target = (link["target_id"], link["target_revision"])
+            if target not in revisions:
+                errors.append(location + "relationships: unlisted target revision")
+            if target == (record["id"], record["revision"]):
+                errors.append(location + "relationships: record targets itself")
+            elif link["relation"] == "supersedes" and (
+                    target[0] != record["id"] or target[1] > record["revision"]):
+                errors.append(location + "relationships: supersedes requires a lower revision of the same id")
     return errors
 
 
@@ -439,7 +449,7 @@ def main(argv=None):
         for message in errors:
             print("- " + message, file=sys.stderr)
         return 1
-    print("PASS: 3 draft schemas, 5 synthetic examples, 1 exact-byte research handoff fixture, byte-integrity and rejection checks; no production eligibility.")
+    print("PASS: 4 draft schemas, 6 synthetic examples, 1 exact-byte research handoff fixture, byte-integrity and rejection checks; no production eligibility.")
     return 0
 
 
