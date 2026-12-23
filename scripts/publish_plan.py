@@ -73,6 +73,29 @@ def load_json(path: Path) -> Any:
                           PublicationError(f"Non-finite JSON value: {value}")))
 
 
+def _replace_receipt(source: str, destination: Path) -> None:
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        move_file = ctypes.WinDLL("kernel32", use_last_error=True).MoveFileExW
+        move_file.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+        move_file.restype = wintypes.BOOL
+        replace_existing = 0x1
+        write_through = 0x8
+        # The temporary file is in the destination directory, so this is a same-volume move.
+        if not move_file(source, os.fspath(destination), replace_existing | write_through):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+
+    os.replace(source, destination)
+    directory = os.open(destination.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.is_symlink():
@@ -84,12 +107,7 @@ def atomic_json(path: Path, value: Any) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, path)
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        _replace_receipt(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -192,6 +210,17 @@ def validate_inputs(payload: dict, config: dict) -> list[dict]:
         if phases and any(phase_order[by_id[dep]["project_fields"]["Release Phase"]] >
                           phase_order[item["project_fields"]["Release Phase"]] for dep in item.get("blocked_by", [])):
             raise PublicationError(f"Later-phase prerequisite for {item['id']}")
+    # A parent finishes only after its children, so a blocker edge to another
+    # branch can close a wait loop through a parent.
+    completion = {item["id"]: list(item.get("blocked_by", [])) for item in items}
+    for child in items:
+        parent = child.get("parent_id")
+        if parent is None:
+            continue
+        completion[parent].append(child["id"])
+        if by_id[parent]["project_fields"]["Status"] == "Done" and child["project_fields"]["Status"] != "Done":
+            raise PublicationError(f"{parent}: Done parent has incomplete child {child['id']}")
+    assert_acyclic(completion, "completion")
     return items
 
 

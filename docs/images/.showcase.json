@@ -1,0 +1,147 @@
+{
+ "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+ "evidence": {
+  "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+  "inputs": {
+   "description": "Build shared AI research catalog ingestion, source governance, provenance, compatibility checks and synthetic snapshots.",
+   "icon_sha256": "e2342047e79a92cb9a1b75708d0c9b9520a8f839529f8d8d27aa0fbb123fac9e",
+   "language": "Python",
+   "license": "MIT",
+   "override_sha256": "9984f7e9f71cc34328a1fbb5c5a42d09b38bff2b57796c1fb36f1face8e1fa59",
+   "owner": "Pick-Your-AI",
+   "repo": "pick-your-ai-catalog-pipeline",
+   "topics": [
+    "ai",
+    "data-catalog",
+    "data-pipeline",
+    "data-provenance",
+    "etl",
+    "evidence",
+    "open-source",
+    "pick-your-ai",
+    "research",
+    "workspace"
+   ],
+   "type": "workspace",
+   "visibility": "public"
+  },
+  "missing": [],
+  "outputs": {
+   "README.md": {
+    "sha256": "735f3c731b062bd55a2e941ed67fff16782efb92bda8de50a6021364670b3d6d"
+   },
+   "docs/images/banner.png": {
+    "sha256": "ee020133f0bf1f39edcb69081def17d5d9038180a00a12fc1afd8df2d5974fe7"
+   },
+   "docs/images/card.svg": {
+    "sha256": "bfb979744824b0a2e749144e75ddd89b84c160d2a342bc7b218ba61f55e6645f"
+   }
+  },
+  "pending_jobs": false,
+  "scope": "recorded-outputs",
+  "version": 1
+ },
+ "fingerprint": "0bde2c5bc5376f5afd99bcd0fe3ddb689122b6f1bd5f82a66f4ff79c7851ade2",
+ "inputs": {
+  "description": "Build shared AI research catalog ingestion, source governance, provenance, compatibility checks and synthetic snapshots.",
+  "icon_sha256": "e2342047e79a92cb9a1b75708d0c9b9520a8f839529f8d8d27aa0fbb123fac9e",
+  "language": "Python",
+  "license": "MIT",
+  "override_sha256": "9984f7e9f71cc34328a1fbb5c5a42d09b38bff2b57796c1fb36f1face8e1fa59",
+  "owner": "Pick-Your-AI",
+  "repo": "pick-your-ai-catalog-pipeline",
+  "topics": [
+   "ai",
+   "data-catalog",
+   "data-pipeline",
+   "data-provenance",
+   "etl",
+   "evidence",
+   "open-source",
+   "pick-your-ai",
+   "research",
+   "workspace"
+  ],
+  "type": "workspace",
+  "visibility": "public"
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 89847,
+   "chips": [
+    {
+     "box": [
+      520,
+      237.2,
+      210.6,
+      38
+     ],
+     "kind": "key",
+     "source": "override",
+     "text": "Source governance"
+    },
+    {
+     "box": [
+      742.6,
+      237.2,
+      132.7,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Python 3.12"
+    },
+    {
+     "box": [
+      887.3,
+      237.2,
+      63.6,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "MIT"
+    }
+   ],
+   "fingerprint": "0bde2c5bc5376f5afd99bcd0fe3ddb689122b6f1bd5f82a66f4ff79c7851ade2",
+   "icon_source": "override",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1430404474,
+   "scale": 2,
+   "sha256": "ee020133f0bf1f39edcb69081def17d5d9038180a00a12fc1afd8df2d5974fe7"
+  },
+  "card.svg": {
+   "bytes": 24028,
+   "fingerprint": "0bde2c5bc5376f5afd99bcd0fe3ddb689122b6f1bd5f82a66f4ff79c7851ade2",
+   "repository_id": 1430404474,
+   "sha256": "bfb979744824b0a2e749144e75ddd89b84c160d2a342bc7b218ba61f55e6645f"
+  }
+ },
+ "provenance": {
+  "fingerprint": "0bde2c5bc5376f5afd99bcd0fe3ddb689122b6f1bd5f82a66f4ff79c7851ade2",
+  "first_run_at": "2026-12-18T02:06:45Z",
+  "last_changed_at": "2026-12-18T20:19:52Z",
+  "last_run_at": "2026-12-18T20:19:52Z",
+  "publisher": "CompleteTech LLC",
+  "run_count": 3,
+  "skill": "github-showcase-skill",
+  "skill_url": "https://github.com/CompleteTech-Skills/github-showcase-skill",
+  "skill_version": "1.0.0",
+  "standard": "ct-std-v1",
+  "surfaces": [
+   "README.md",
+   "docs/images/banner.png",
+   "docs/images/card.svg"
+  ],
+  "target": {
+   "id": "Pick-Your-AI/pick-your-ai-catalog-pipeline",
+   "kind": "repo"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}

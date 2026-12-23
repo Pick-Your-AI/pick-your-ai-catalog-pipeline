@@ -8,6 +8,8 @@ A checked document is not independently reproduced. A reviewed vendor benchmark 
 
 Capability claims require version and runtime; benchmark claims also require workload. Hardware-fit claims require version, runtime, hardware and quantization. Price assertions require version, region and currency. Missing scope returns unknown, not an unqualified universal assertion; the claim-level independent-reproduction lineage count is also zero in that case. Supporting lineage count and evidence classes remain visible solely as synthetic input provenance, not as qualified evidence for an unscoped claim. These are deliberately minimal synthetic checks, **not** a sufficient policy for actual pricing, benchmarks, resource fit or consumer use. Unknowns remain unknown. Source provenance and publication eligibility are separate axes.
 
+A required scope value of `unknown` counts as missing, regardless of case or trailing spaces. A benchmark with `workload: Unknown` stays unqualified even with a reproduction receipt.
+
 Schema errors use a fixed diagnostic and omit submitted values, unexpected names and validator paths. Inputs and identifiers are synthetic-only and bounded to 64 receipt fixtures. No source fetching, paid API, external message, production side effect or source-rights decision occurs.
 
 **Remaining acceptance:** accepted field-level provenance and assessor custody under #28, exact research decisions and source/material/use rights, domain-specific reproduction conditions, owner/consumer review, eligible independent GitHub approval, receiving test evidence and actual operational acceptance. Keep issue #29 open if this bounded slice later merges.
