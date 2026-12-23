@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
 import hashlib
 import json
 import math
 from pathlib import Path
 import re
 import sys
-from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from src.synthetic_fixtures import (  # noqa: E402 (needs ROOT on sys.path)
+    fixture_dates_are_valid as _fixture_dates_are_valid,
+    fixture_errors,
+    reserved_example_url as _reserved_example_url,
+    valid_utc_timestamp as _valid_utc_timestamp,
+)
 
 CONSUMER_PACKET = "synthetic/consumer-packet.json"
 SCHEMA_MAP = {
@@ -62,28 +67,6 @@ def _synthetic_identity(value):
     return type(value) is str and re.fullmatch(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*", value) is not None
 
 
-def _reserved_example_url(value):
-    """Accept only byte-for-byte canonical reserved-host fixture URLs.
-
-    urlsplit can silently remove ASCII control characters and empty delimiters,
-    so compare its round trip with the original string before accepting.
-    """
-    if type(value) is not str:
-        return False
-    try:
-        parsed = urlsplit(value)
-    except ValueError:
-        return False
-    # A URI path is slash-separated pchar segments; pchar includes only
-    # unreserved, sub-delimiter, colon, at-sign, or complete percent triplets.
-    if re.fullmatch(
-            r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*",
-            parsed.path) is None:
-        return False
-    return (parsed.scheme == "https" and parsed.netloc == "example.invalid" and
-            not parsed.query and not parsed.fragment and parsed.geturl() == value)
-
-
 def _bounded_fixture_data(value):
     """Bound schema work and reject non-JSON containers before inspecting scope.
 
@@ -128,34 +111,6 @@ def _bounded_fixture_data(value):
                 return False
         elif kind is not bool and kind is not type(None):
             return False
-    return True
-
-
-def _valid_utc_timestamp(value):
-    if type(value) is not str or re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z",
-            value) is None:
-        return False
-    try:
-        datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
-        return False
-    return True
-
-
-def _fixture_dates_are_valid(value):
-    """Inspect already-bounded JSON without allocating input-derived paths."""
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        if type(item) is dict:
-            for key, child in item.items():
-                if key.endswith("_at") and not _valid_utc_timestamp(child):
-                    return False
-                if type(child) is dict or type(child) is list:
-                    stack.append(child)
-        elif type(item) is list:
-            stack.extend(item)
     return True
 
 
@@ -300,23 +255,8 @@ def validate(root=ROOT):
     records = [loaded[name] for name in record_names]
     rights = loaded["synthetic-source-rights.json"]
     release = loaded["synthetic-release.json"]
-    all_ids = []
-    for record in records:
-        all_ids.append(record["id"])
-        claim_paths = []
-        for claim in record["claims"]:
-            all_ids.append(claim["id"])
-            claim_paths.append(claim["path"])
-            if claim["evidence"]["verification"] == "independently_reproduced":
-                errors.append(f"{claim['id']}: bootstrap claims cannot be independently reproduced")
-            for source in claim["sources"]:
-                if not _reserved_example_url(source["url"]):
-                    errors.append(f"{claim['id']}: examples require credential-free reserved source URLs")
-        if len(set(claim_paths)) != len(claim_paths):
-            errors.append(f"{record['id']}: duplicate claim path")
-    all_ids.extend([rights["id"], release["id"]])
-    if len(set(all_ids)) != len(all_ids):
-        errors.append("duplicate fixture or claim identity")
+    errors.extend(fixture_errors(
+        records, [rights["id"], release["id"], loaded[CONSUMER_PACKET]["id"]]))
     operations = [op["operation"] for op in rights["operations"]]
     if len(set(operations)) != len(operations):
         errors.append("duplicate source-use operation")
