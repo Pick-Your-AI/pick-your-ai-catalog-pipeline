@@ -137,19 +137,22 @@ class JobLedger:
         return source_budgets
 
     def __init__(self, path, source_budgets):
+        """Create a new ledger; an existing one must go through open_existing."""
         source_budgets = self._budgets(source_budgets)
         self._db = sqlite3.connect(path, timeout=1, isolation_level=None)
         try:
             self._db.row_factory = sqlite3.Row
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA synchronous=FULL")
-            self._db.executescript(_SCHEMA_SQL)
             with self._transaction():
-                existing = {r["id"]: r["budget"] for r in self._db.execute("SELECT * FROM sources")}
-                if existing and existing != source_budgets:
-                    raise JobError("budget_configuration_changed")
+                # Checked under the write lock, so a file that another connection
+                # initialized meanwhile, or a damaged one, is never re-created.
+                if Path(path).stat().st_size:
+                    raise JobError("ledger_exists")
+                for statement in _SCHEMA_SQL.split(";"):
+                    self._db.execute(statement)
                 for source, budget in source_budgets.items():
-                    self._db.execute("INSERT OR IGNORE INTO sources VALUES(?, ?, 0, -62135596800000000, 0)", (source, budget))
+                    self._db.execute("INSERT INTO sources VALUES(?, ?, 0, -62135596800000000, 0)", (source, budget))
         except BaseException:
             self.close()
             raise

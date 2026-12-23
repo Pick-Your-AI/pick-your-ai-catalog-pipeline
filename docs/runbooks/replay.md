@@ -16,9 +16,14 @@ A digest proves identity only; none of these outputs establishes real rights.
 
 ## Replay procedure
 
-1. Open a temporary database with an explicit mapping of 1–16 reserved synthetic
-   source IDs to lifetime attempt budgets of 1–100. Reopen with the exact same
-   mapping; changes are refused. There is no implicit reset window or quota refill.
+1. Create a new temporary database with `JobLedger(path, source_budgets)`, using an
+   explicit mapping of 1–16 reserved synthetic source IDs to lifetime attempt
+   budgets of 1–100. The constructor refuses a non-empty existing file with
+   `ledger_exists`. Reopen with `JobLedger.open_existing(path, source_budgets)` and
+   the exact same mapping. It verifies the tables, budgets and receipt accounting
+   before any work, never creates or repairs anything, and refuses a damaged file or
+   changed mapping with `corrupt_ledger`. There is no implicit reset window or
+   quota refill.
 2. `admit(run_id, request, decision, parser_version, now=...)` binds run, source,
    exact request and parser identities. A repeated run/request ID with different
    bytes, parser or decision is refused. Missing/denied valid policy creates a
@@ -95,7 +100,7 @@ needed. No raw result data is recoverable from a checkpoint.
 
 ## Verification and limitations
 
-Run `python -m unittest discover -s tests -p test_durable_jobs.py -v`.
+Run `python -m unittest tests.test_durable_jobs tests.test_job_recovery -v`.
 Tests use temporary files, simulated outcomes, SQL abort injection and separate
 local processes exiting before and after commit. They check rollback/reopen,
 identical replay, conflicting identities/results, rights changes, quotas,

@@ -3,10 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime
-import hashlib
-import json
 import re
-from threading import RLock
 
 
 class AcquisitionError(ValueError):
@@ -102,49 +99,6 @@ def _decision(decision):
     _integer(retention["max_age_seconds"], 3600)
 
 
-def _digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
-                                    ensure_ascii=True).encode("ascii")).hexdigest()
-
-
-def _capture(value):
-    """Detach bounded exact primitives before waiting on shared recorder state."""
-    remaining = 256
-
-    def take(item, depth=0):
-        nonlocal remaining
-        remaining -= 1
-        if remaining < 0 or depth > 4:
-            _fail("invalid_policy_envelope")
-        kind = type(item)
-        if item is None or kind is bool:
-            return item
-        if kind is str and len(item) <= 256:
-            return item
-        if kind is int and -1000000 <= item <= 1000000:
-            return item
-        if (kind is not dict and kind is not list) or len(item) > 32:
-            _fail("invalid_policy_envelope")
-        result = {} if kind is dict else []
-        for index, entry in enumerate(item.items() if kind is dict else item):
-            if index >= 32:
-                _fail("invalid_policy_envelope")
-            if kind is dict:
-                key, child = entry
-                if type(key) is not str or len(key) > 256:
-                    _fail("invalid_policy_envelope")
-                result[key] = take(child, depth + 1)
-            else:
-                result.append(take(entry, depth + 1))
-        return result
-
-    try:
-        return take(value)
-    except RuntimeError:  # A concurrently resized caller dictionary is invalid.
-        pass
-    raise AcquisitionError("invalid_policy_envelope") from None
-
-
 def _receipt(status, reason):
     return {"schema_version": "synthetic-acquisition-receipt-0.1", "synthetic": True,
             "status": status, "reason": reason, "evidence_level": "synthetic_unverified",
@@ -170,69 +124,3 @@ def preflight(request, decision, *, now):
     result = _receipt("simulated_permit", "synthetic_scope_matched")
     result["retention"] = deepcopy(decision["retention"])
     return result
-
-
-def queue_request(request, decision, *, now):
-    """Return a detached synthetic queue envelope, or a denial without queue data."""
-    result = preflight(request, decision, now=now)
-    if result["status"] != "simulated_permit":
-        return result
-    return {"schema_version": "synthetic-acquisition-queue-0.1", "synthetic": True,
-            "request": deepcopy(request), "decision_digest": _digest(decision),
-            "request_digest": _digest(request)}
-
-
-class SimulatedRecorder:
-    """In-memory fake only; stores digests/counters, never response bytes or locators."""
-
-    def __init__(self):
-        self._seen = set()
-        self._budgets = {}
-        self._decisions = {}
-        self._calls = 0
-        self._lock = RLock()
-
-    @property
-    def calls(self):
-        with self._lock:
-            return self._calls
-
-
-def dispatch_queued(queued, current_decision, recorder, *, now):
-    """Recheck policy and queue bindings before recording a hypothetical call.
-
-    No callback/transport is accepted. In-memory duplicate and quota checks are
-    rehearsal state, not durable scheduling, authenticated custody or retention.
-    """
-    if type(recorder) is not SimulatedRecorder:
-        _fail("simulated_recorder_required")
-    queued, current_decision = _capture(queued), _capture(current_decision)
-    _shape(queued, "schema_version synthetic request decision_digest request_digest")
-    if type(queued["schema_version"]) is not str or queued["schema_version"] != "synthetic-acquisition-queue-0.1" or queued["synthetic"] is not True:
-        _fail("invalid_queue")
-    for key in ("decision_digest", "request_digest"):
-        _text(queued[key], r"[a-f0-9]{64}", 64)
-    result = preflight(queued["request"], current_decision, now=now)
-    if _digest(queued["request"]) != queued["request_digest"]:
-        return _receipt("cancelled", "request_changed")
-    if current_decision is None or _digest(current_decision) != queued["decision_digest"]:
-        return _receipt("cancelled", "decision_changed")
-    if result["status"] != "simulated_permit":
-        return _receipt("cancelled", result["reason"])
-    request_id = queued["request"]["id"]
-    budget_key = (current_decision["id"], current_decision["revision"])
-    with recorder._lock:
-        if request_id in recorder._seen:
-            return _receipt("cancelled", "request_already_recorded")
-        prior = recorder._decisions.get(budget_key)
-        if prior is not None and prior != queued["decision_digest"]:
-            return _receipt("cancelled", "decision_revision_conflict")
-        if recorder._budgets.get(budget_key, 0) >= current_decision["max_simulated_calls"]:
-            return _receipt("cancelled", "simulated_quota_exhausted")
-        if recorder._calls >= 100:
-            return _receipt("cancelled", "recorder_capacity_exhausted")
-        recorder._seen.add(request_id)
-        recorder._budgets[budget_key] = recorder._budgets.get(budget_key, 0) + 1
-        recorder._decisions[budget_key] = queued["decision_digest"]
-        recorder._calls += 1
-    return _receipt("simulated_call_recorded", "synthetic_only")

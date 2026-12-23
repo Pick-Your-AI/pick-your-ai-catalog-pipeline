@@ -43,7 +43,7 @@ class DurableJobsTests(unittest.TestCase):
 
     def reopen(self):
         self.ledger.close()
-        self.ledger = JobLedger(self.path, self.budgets)
+        self.ledger = JobLedger.open_existing(self.path, self.budgets)
 
     def test_reopen_and_repeat_commits_one_observation_and_checkpoint(self):
         job = self.admit()
@@ -184,7 +184,7 @@ class DurableJobsTests(unittest.TestCase):
                         job = ledger.admit(RUN, self.request, self.decision, "v1", now=NOW)
                         ledger.attempt(job, self.request, self.decision, now=NOW, outcome="accepted" if completed else "timeout")
                         ledger.close()
-                        ledger = JobLedger(Path(directory) / "test.db", self.budgets)
+                        ledger = JobLedger.open_existing(Path(directory) / "test.db", self.budgets)
                         decision = deepcopy(self.decision)
                         if change == "missing":
                             decision = None
@@ -251,15 +251,15 @@ class DurableJobsTests(unittest.TestCase):
                 first = ledger.admit(RUN, self.request, decision, "v1", now=NOW)
                 ledger.attempt(first, self.request, decision, now=NOW)
                 ledger.close()
-                ledger = JobLedger(Path(directory) / "quota.db", budgets)
+                ledger = JobLedger.open_existing(Path(directory) / "quota.db", budgets)
                 try:
                     request = {**self.request, "id": "urn:pya:synthetic:request:two"}
                     second = ledger.admit("urn:pya:synthetic:run:two", request, decision, "v1", now=NOW)
                     result = ledger.attempt(second, request, decision, now=NOW)
                     self.assertEqual(result["reason"], "quota_exhausted")
                     self.assertEqual(ledger.snapshot(second)["attempts"], 0)
-                    with self.assertRaisesRegex(JobError, "budget_configuration_changed"):
-                        JobLedger(Path(directory) / "quota.db", {self.request["source_id"]: 2})
+                    with self.assertRaisesRegex(JobError, "corrupt_ledger"):
+                        JobLedger.open_existing(Path(directory) / "quota.db", {self.request["source_id"]: 2})
                 finally:
                     ledger.close()
 
@@ -329,21 +329,21 @@ class Interrupted(JobLedger):
         if state == "done" and sys.argv[3] == "before":
             os._exit(71)
         return result
-ledger = Interrupted(sys.argv[1], {packet["request"]["source_id"]: 100})
+ledger = Interrupted.open_existing(sys.argv[1], {packet["request"]["source_id"]: 100})
 ledger.attempt(sys.argv[2], packet["request"], packet["decision"], now="2026-11-18T10:30:00Z", observations=json.loads(sys.argv[4]), checkpoint=sys.argv[5])
 os._exit(72)
 '''
         for mode, code in (("before", 71), ("after", 72)):
             result = subprocess.run([sys.executable, "-c", script, str(self.path), job, mode, json.dumps(OBS), CURSOR], cwd=ROOT, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, code, result.stderr.decode())
-            self.ledger = JobLedger(self.path, self.budgets)
+            self.ledger = JobLedger.open_existing(self.path, self.budgets)
             snapshot = self.ledger.snapshot(job)
             self.assertEqual(snapshot["state"], "ready" if mode == "before" else "done")
             self.assertEqual(snapshot["attempts"], 0 if mode == "before" else 1)
             self.assertEqual(len(snapshot["observations"]), 0 if mode == "before" else 1)
             self.assertEqual(snapshot["checkpoint"], None if mode == "before" else CURSOR)
             self.ledger.close()
-        self.ledger = JobLedger(self.path, self.budgets)
+        self.ledger = JobLedger.open_existing(self.path, self.budgets)
         before = self.ledger.snapshot(job)
         self.accept(job)
         self.assertEqual(self.ledger.snapshot(job), before)
@@ -373,9 +373,6 @@ os._exit(72)
     def test_snapshot_is_consistent_during_another_connections_commit(self):
         job = self.admit()
         before = self.ledger.snapshot(job)
-        # WAL lets the writer really commit while the reader holds its read
-        # snapshot; the production proposal does not change journal mode.
-        self.assertEqual(self.ledger._db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
         writer = self.ledger
         request, decision = self.request, self.decision
 
@@ -386,7 +383,10 @@ os._exit(72)
                                observations=OBS, checkpoint=CURSOR)
                 return row
 
-        reader = InterleavedReader(self.path, self.budgets)
+        reader = InterleavedReader.open_existing(self.path, self.budgets)
+        # WAL lets the writer really commit while the reader holds its read
+        # snapshot; the production proposal does not change journal mode.
+        self.assertEqual(self.ledger._db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
         try:
             snapshot = reader.snapshot(job)
             self.assertEqual(writer.snapshot(job)["state"], "done")
@@ -434,7 +434,7 @@ os._exit(72)
                                observations=OBS, checkpoint=CURSOR)
                 return row
 
-        reader = InterleavedReader(self.path, self.budgets)
+        reader = InterleavedReader.open_existing(self.path, self.budgets)
         try:
             # This synchronous test hook cannot release the reader until the
             # writer returns, so rollback journaling must surface its lock error.
@@ -455,7 +455,7 @@ os._exit(72)
         def worker():
             ledger = None
             try:
-                ledger = JobLedger(self.path, self.budgets)
+                ledger = JobLedger.open_existing(self.path, self.budgets)
                 ledger._db.set_trace_callback(lambda sql: waiting.set() if sql == "BEGIN IMMEDIATE" else None)
                 ready.set()
                 if not start.wait(5):
@@ -540,17 +540,20 @@ os._exit(72)
 
     def test_constructor_detaches_budgets_before_sqlite_wait(self):
         budgets = dict(self.budgets)
+        path = self.path.parent / "new.db"
+        blocker = sqlite3.connect(path, isolation_level=None)
+        self.addCleanup(blocker.close)
         waiting, results, failures = threading.Event(), [], []
         connect = sqlite3.connect
 
         def traced_connect(*args, **kwargs):
             db = connect(*args, **kwargs)
-            db.set_trace_callback(lambda sql: waiting.set() if "INSERT OR IGNORE INTO meta" in sql else None)
+            db.set_trace_callback(lambda sql: waiting.set() if sql == "BEGIN IMMEDIATE" else None)
             return db
 
         def worker():
             try:
-                ledger = JobLedger(self.path, budgets)
+                ledger = JobLedger(path, budgets)
                 try:
                     results.extend(tuple(row) for row in ledger._db.execute("SELECT id,budget FROM sources"))
                 finally:
@@ -559,7 +562,7 @@ os._exit(72)
                 failures.append(error)
 
         with patch("src.jobs.ledger.sqlite3.connect", traced_connect):
-            self.ledger._db.execute("BEGIN IMMEDIATE")
+            blocker.execute("BEGIN IMMEDIATE")
             thread = threading.Thread(target=worker)
             thread.start()
             try:
@@ -567,13 +570,12 @@ os._exit(72)
                 budgets.clear()
                 budgets["synthetic_invalid_source\n"] = 999999
             finally:
-                self.ledger._db.execute("ROLLBACK")
+                blocker.execute("ROLLBACK")
                 thread.join(5)
         self.assertFalse(thread.is_alive())
         if failures:
             raise failures[0]
         self.assertEqual(results, list(self.budgets.items()))
-        self.reopen()
 
     def test_capture_bounds_unsupported_objects_and_initialization_cleanup(self):
         class Unsupported:

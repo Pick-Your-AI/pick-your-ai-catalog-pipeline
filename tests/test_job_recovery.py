@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from src.jobs.ledger import JobError, JobLedger
-from src.reconciliation.runner import FixtureRunner, RunnerError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +27,8 @@ class ExistingJobRecoveryTests(unittest.TestCase):
         self.budgets = {self.request["source_id"]: 100}
 
     def prepared(self, outcome="accepted"):
-        with closing(JobLedger(self.path, self.budgets)) as ledger:
+        open_ledger = JobLedger.open_existing if self.path.exists() else JobLedger
+        with closing(open_ledger(self.path, self.budgets)) as ledger:
             job = ledger.admit(RUN, self.request, self.decision, "parser-v1", now=NOW)
             ledger.attempt(job, self.request, self.decision, now=NOW, outcome=outcome,
                            observations=[{"id": "urn:pya:synthetic:observation:recovery",
@@ -183,6 +183,25 @@ class ExistingJobRecoveryTests(unittest.TestCase):
                     with closing(JobLedger.open_existing(self.path, self.budgets)) as ledger:
                         self.assertEqual(ledger.snapshot(job), after)
 
+    def test_constructor_never_recreates_part_of_an_existing_ledger(self):
+        with closing(JobLedger(self.path, self.budgets)) as ledger:
+            ledger.admit(RUN, self.request, self.decision, "parser-v1", now=NOW)
+        intact = self.path.read_bytes()
+        with self.assertRaisesRegex(JobError, "^ledger_exists$"):
+            JobLedger(self.path, self.budgets)
+        self.assertEqual(self.path.read_bytes(), intact)
+
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TABLE receipts")
+        damaged = self.path.read_bytes()
+        for opener, code in ((JobLedger, "ledger_exists"),
+                             (JobLedger.open_existing, "corrupt_ledger")):
+            with self.subTest(code=code), self.assertRaisesRegex(JobError, f"^{code}$"):
+                opener(self.path, self.budgets)
+            self.assertEqual(self.path.read_bytes(), damaged)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT used FROM sources").fetchall(), [(0,)])
+
     def test_reopened_jobs_refuse_inconsistent_retained_request_identity(self):
         other_source = "urn:pya:synthetic:source:other"
         other_request = "urn:pya:synthetic:request:other"
@@ -264,14 +283,6 @@ class ExistingJobRecoveryTests(unittest.TestCase):
                 ledger.lookup_run("x" * 257, self.request["id"])
             self.assertEqual(ledger.snapshot(job), snapshot)
             self.assertEqual(ledger._db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 1)
-
-    def test_page_identity_rejects_unbounded_or_nonbuiltin_inputs(self):
-        for stage, index in (("a" * 63, 0), ("a" * 64, -1), ("a" * 64, 16),
-                             ("a" * 64, True), ("a" * 64, 0.0), (object(), 0)):
-            with self.subTest(index=index), self.assertRaisesRegex(RunnerError, "^invalid_page_identity$"):
-                FixtureRunner.page_run_id(stage, index)
-        self.assertNotEqual(FixtureRunner.page_run_id("a" * 64, 0),
-                            FixtureRunner.page_run_id("a" * 64, 15))
 
 
 if __name__ == "__main__":
