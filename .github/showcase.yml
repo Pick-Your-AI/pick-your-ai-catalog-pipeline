@@ -5,5 +5,5 @@ type: workspace
 icon: assets/icon.png
 subtitle: "Shared AI research catalog ingestion and publishing"
 chips:
-  key: ["Source governance", "Synthetic bootstrap"]
+  key: ["Source governance"]
   attrs: ["Python 3.12", "MIT"]

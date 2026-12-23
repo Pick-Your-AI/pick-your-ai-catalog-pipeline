@@ -3,7 +3,7 @@ description: Report a scoped data, evidence, identity, freshness or publication-
 body:
   - type: markdown
     attributes:
-      value: Do not include credentials, private evidence, personal data or restricted source text. Follow SECURITY.md for vulnerabilities.
+      value: Do not include credentials, private evidence, personal data, exploit details or restricted source text. Follow SECURITY.md for vulnerabilities.
   - type: input
     id: record
     attributes:

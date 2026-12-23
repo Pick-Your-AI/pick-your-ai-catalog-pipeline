@@ -25,6 +25,13 @@ NOTICE = {"credit": "Synthetic Alpha", "link": "https://example.invalid/syntheti
 NOTICES = {(U + "decision:a", "n1"): NOTICE}
 
 
+# One shared list: every link here must be refused by project() and by the schema.
+BAD_LINKS = ("https://", "https:///path", "https://:443/path", "https://user@/path",
+             "https://example.invalid/x ", "https://example.invalid/x\n",
+             "https://example.invalid:bad/x", "http://example.invalid/x",
+             "https://example.invalid:/path", "https://@example.invalid/",
+             "https://a@b@example.invalid/")
+
 class Verdict:
     def __init__(self, allowed, refs=(), notice_ids=()):
         self.allowed, self.reasons = allowed, ()
@@ -172,8 +179,7 @@ class ProjectionTest(unittest.TestCase):
         broken = {(U + "decision:a", "n1"): dict(NOTICE, link="http://example.invalid/x")}
         p, _ = build([field("a")], notices=broken)
         self.assertEqual(p["fields"], [])
-        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
-                         "https://example.invalid/x ", "https://example.invalid:bad/x"):
+        for bad_link in BAD_LINKS:
             bad_notices = {(U + "decision:a", "n1"): dict(NOTICE, link=bad_link)}
             with self.subTest(bad_link=bad_link):
                 p, _ = build([field("a")], notices=bad_notices)
@@ -252,12 +258,18 @@ class ProjectionTest(unittest.TestCase):
             bad = dict(valid, as_of=bad_as_of)
             with self.subTest(bad_as_of=bad_as_of):
                 self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
-        for bad_link in ("https://", "https:///path", "https://:443/path", "https://user@/path",
-                         "https://example.invalid/x\n", "http://example.invalid/x"):
+        for bad_link in BAD_LINKS:
             bad = json.loads(json.dumps(valid))
             bad["notices"][0]["link"] = bad_link
             with self.subTest(bad_link=bad_link):
                 self.assertTrue(list(Draft202012Validator(SCHEMA).iter_errors(bad)))
+
+
+class LinkPatternParityTest(unittest.TestCase):
+    def test_module_link_pattern_matches_schema(self):
+        from src.policy.projection import LINK_PATTERN
+        self.assertEqual(LINK_PATTERN,
+                         SCHEMA["properties"]["notices"]["items"]["properties"]["link"]["pattern"])
 
 
 class NoticeSurvivalTest(unittest.TestCase):

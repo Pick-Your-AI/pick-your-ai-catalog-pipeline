@@ -96,8 +96,16 @@ def _json_value(value):
         raise ProjectionError("value_not_json") from None
 
 
+# Must equal the "link" pattern in schemas/publication-projection.schema.json
+# (a test pins the two together) so project() never emits a link its schema rejects.
+LINK_PATTERN = r"^https://(?:[^/@\s?#]+@)?(?:\[[^\]\s]+\]|[^/:@\s?#]+)(?::[0-9]+)?(?:[/?#][^\s]*)?$(?![\s\S])"
+_LINK_RE = re.compile(LINK_PATTERN)
+
+
 def _https_link_ok(value):
     if type(value) is not str or not value.startswith("https://") or any(ch.isspace() for ch in value):
+        return False
+    if not _LINK_RE.search(value):
         return False
     try:
         parsed = urlsplit(value)
