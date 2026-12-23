@@ -344,6 +344,11 @@ class ExampleBoundaryTests(unittest.TestCase):
                         if artifact["path"] == "examples/synthetic-model.json":
                             artifact["sha256"] = hashlib.sha256(record_path.read_bytes()).hexdigest()
                     release_path.write_text(json.dumps(release))
+                    packet_path = root / "examples" / MODULE.CONSUMER_PACKET
+                    packet = json.loads(packet_path.read_text())
+                    packet["manifest"]["sha256"] = hashlib.sha256(release_path.read_bytes()).hexdigest()
+                    packet["artifacts"] = release["artifacts"]
+                    packet_path.write_text(json.dumps(packet))
                     errors = MODULE.validate(root)
                     self.assertFalse(errors, errors)
 
