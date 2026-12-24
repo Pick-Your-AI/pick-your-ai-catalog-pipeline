@@ -245,9 +245,16 @@ class LinkIncidentQueue:
         existing_incident = self._incidents.get(source_id)
         queue_entry: dict[str, Any] | None = None
 
-        if result in _SUCCESS_RESULTS:
+        stale_ignored = existing_incident is not None and checked_at < existing_incident["latest_checked_at"]
+
+        if stale_ignored:
+            queue_entry = copy.deepcopy(self._decision_queue.get(queue_entry_id))
+        elif result in _SUCCESS_RESULTS:
             self._last_success_by_source[source_id] = checked_at
-            if clean_receipt["change_review_required"]:
+            review_pending = clean_receipt["change_review_required"] or (
+                existing_incident is not None and existing_incident["change_review_required"]
+            )
+            if review_pending:
                 incident = existing_incident or {
                     "schema_version": SCHEMA_VERSION,
                     "synthetic": True,
@@ -272,6 +279,7 @@ class LinkIncidentQueue:
                     "observation_ids": [],
                 }
                 incident["status"] = "review_needed"
+                incident["consecutive_failures"] = 0
                 incident["latest_checked_at"] = checked_at
                 incident["last_successful_at"] = checked_at
                 incident["recovered_at"] = None
@@ -332,7 +340,7 @@ class LinkIncidentQueue:
                 self._incidents[source_id] = incident
             else:
                 incident = existing_incident
-                if incident["status"] == "recovered":
+                if incident["status"] == "recovered" or incident["first_failed_at"] is None:
                     incident["first_failed_at"] = checked_at
                     incident["recovered_at"] = None
 
@@ -346,7 +354,12 @@ class LinkIncidentQueue:
             if obs_id not in incident["observation_ids"]:
                 incident["observation_ids"].append(obs_id)
 
-            if not clean_receipt["retry_eligible"] or incident["consecutive_failures"] >= threshold:
+            if incident["change_review_required"]:
+                incident["status"] = "review_needed"
+                queue_entry = self._upsert_queue_entry(
+                    incident, status="open_review", reason="content_changed_review_required"
+                )
+            elif not clean_receipt["retry_eligible"] or incident["consecutive_failures"] >= threshold:
                 incident["status"] = "review_needed"
                 queue_entry = self._upsert_queue_entry(incident, status="open_review", reason=reason)
             else:
@@ -359,6 +372,7 @@ class LinkIncidentQueue:
             "publication_eligible": False,
             "claim_confirmed": False,
             "replayed": False,
+            "stale_ignored": stale_ignored,
             "source_id": source_id,
             "observation_id": obs_id,
             "incident": incident_snapshot,
@@ -366,6 +380,47 @@ class LinkIncidentQueue:
         }
         self._ledger[ledger_key] = {"fingerprint": fingerprint, "outcome": copy.deepcopy(outcome)}
         return outcome
+
+    def resolve_change_review(self, source_id: str, *, reviewed_at: str) -> dict[str, Any]:
+        """Explicitly resolve a pending #54 content-change review after human inspection."""
+        _require_urn(source_id, "source_id")
+        _require_utc(reviewed_at, "reviewed_at")
+        incident = self._incidents.get(source_id)
+        if incident is None:
+            raise LinkIncidentError("incident: unknown source_id")
+        if not incident["change_review_required"]:
+            raise LinkIncidentError("incident: no pending change review")
+        if reviewed_at < incident["latest_checked_at"]:
+            raise LinkIncidentError("reviewed_at: cannot predate latest_checked_at")
+
+        incident["change_review_required"] = False
+        incident["latest_checked_at"] = reviewed_at
+        if incident["consecutive_failures"] == 0:
+            incident["status"] = "recovered"
+            incident["recovered_at"] = reviewed_at
+            queue_entry = self._upsert_queue_entry(
+                incident, status="resolved_recovered", reason="change_review_approved"
+            )
+        elif incident["consecutive_failures"] >= incident["threshold"]:
+            incident["status"] = "review_needed"
+            queue_entry = self._upsert_queue_entry(
+                incident, status="open_review", reason=incident["latest_reason"]
+            )
+        else:
+            incident["status"] = "retrying"
+            queue_entry = self._upsert_queue_entry(
+                incident, status="open_review", reason=incident["latest_reason"]
+            )
+
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "synthetic": True,
+            "publication_eligible": False,
+            "claim_confirmed": False,
+            "source_id": source_id,
+            "incident": copy.deepcopy(incident),
+            "queue_entry": queue_entry,
+        }
 
     def run_batch(
         self,
