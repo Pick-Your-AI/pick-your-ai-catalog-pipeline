@@ -2,7 +2,7 @@
 
 These four UTF-8 JSON files describe the approved repository rules for `Pick-Your-AI/pick-your-ai-catalog-pipeline`. They are configuration inputs, not evidence that GitHub has applied them. No credentials, tokens, account invitations, team IDs or deployment permissions are included.
 
-These files are manually applied repository governance configuration inputs; no workflow automatically applies them.
+These files are manually applied repository governance configuration inputs; no workflow automatically applies them. The two-approval threshold is the restoration baseline, based on the PR author and reviewer reports of the live policy. Those reports do not identify which live rule supplies the threshold; inspect the effective repository and organization rules and verify their source before changing or restoring rules.
 
 | File | Ruleset | Target | Bypass actors |
 | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ These files are manually applied repository governance configuration inputs; no 
 | `03-contributor-boundary-tags.json` | Contributor boundary: tags | All tags | Same three actors |
 | `04-review-required-default-branch.json` | Review required: default branch | Default branch | None |
 
-All four specify `enforcement: active`. The first rule restricts default-branch updates. The fourth independently blocks default-branch deletion and force pushes, requires one approval and latest-push approval, and requires `ci-required` from GitHub Actions app `15368`. Its empty bypass list prevents boundary-role exceptions from bypassing review or CI.
+All four specify `enforcement: active`. The first rule restricts default-branch updates. The fourth independently blocks default-branch deletion and force pushes, requires two approvals from different reviewers other than the author and latest-push approval, and requires `ci-required` from GitHub Actions app `15368`. Its empty bypass list prevents boundary-role exceptions from bypassing review or CI.
 
 ## Import through the repository UI
 
