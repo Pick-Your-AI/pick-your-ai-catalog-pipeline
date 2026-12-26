@@ -107,6 +107,11 @@ def _has_dot_segment(path):
 class Gate:
     def __init__(self, rules, decide, fetch, sink, clock):
         self._rules = {(r.source_id, r.material_id): r for r in rules}
+        self._max_window = {}
+        for r in self._rules.values():
+            prev = self._max_window.get(r.source_id)
+            if prev is None or r.window_seconds > prev:
+                self._max_window[r.source_id] = r.window_seconds
         self._decide = decide
         self._fetch = fetch
         self._sink = sink
@@ -183,10 +188,11 @@ class Gate:
             if not self._allowed(request, "store", rule):
                 return self._deny(request, "store_not_permitted")
         now = self._clock()
-        recent = [t for t in self._sent.get(rule.source_id, []) if now - t < rule.window_seconds]
-        if len(recent) >= rule.max_requests:
+        history = self._sent.get(rule.source_id, [])
+        if sum(1 for t in history if now - t < rule.window_seconds) >= rule.max_requests:
             return self._deny(request, "request_limit_reached")
-        self._sent[rule.source_id] = recent + [now]
+        max_window = max(self._max_window.get(rule.source_id, rule.window_seconds), rule.window_seconds)
+        self._sent[rule.source_id] = [t for t in history if now - t < max_window] + [now]
 
         self.outbound_calls += 1
         self._record("sent", request)

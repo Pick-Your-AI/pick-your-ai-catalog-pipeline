@@ -289,6 +289,152 @@ class GateTest(unittest.TestCase):
         self.assertIn(out1.evidence["key"], shared_sink.data)
         self.assertIn(out2.evidence["key"], shared_sink.data)
 
+    def test_short_window_rule_preserves_long_window_history_on_same_source(self):
+        long_rule = rule(material_id=U + "material:long", max_requests=2, window_seconds=3600)
+        short_rule = rule(material_id=U + "material:short", max_requests=10, window_seconds=60)
+        h = Harness(rules=[long_rule, short_rule], now=1000)
+
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1001
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1002
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+
+        # Past the 60s short window, still inside the 3600s long window.
+        h.now = 1065
+        self.assertEqual(h.gate.request(req(material_id=U + "material:short", store=False)).status, "sent")
+
+        # The short-window call must not wipe the long-window timestamps from t=1000..1001.
+        h.now = 1066
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+        # The short-window rule still tracks only its own 60s window.
+        self.assertEqual(h.gate.request(req(material_id=U + "material:short", store=False)).status, "sent")
+        self.assertEqual(h.gate.outbound_calls, 4)
+
+        # Once all prior timestamps age out of the 3600s window, the long rule recovers.
+        h.now = 4666
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+        self.assertEqual(h.gate.outbound_calls, 6)
+
+    def test_short_window_rule_does_not_reset_larger_long_window_budget(self):
+        long_rule = rule(material_id=U + "material:long", max_requests=4, window_seconds=3600)
+        short_rule = rule(material_id=U + "material:short", max_requests=2, window_seconds=60)
+        h = Harness(rules=[long_rule, short_rule], now=1000)
+
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1001
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1002
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:short", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+
+        # Past the 60s window: short rule gets a slot, bringing total calls in 3600s to 3.
+        h.now = 1065
+        self.assertEqual(h.gate.request(req(material_id=U + "material:short", store=False)).status, "sent")
+
+        # Only 1 slot remains in the 4-per-3600s budget.
+        h.now = 1066
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1067
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+        self.assertEqual(h.gate.outbound_calls, 4)
+
+    def test_short_window_fetch_failure_and_other_source_windows(self):
+        long_rule = rule(material_id=U + "material:long", max_requests=2, window_seconds=3600)
+        short_rule = rule(material_id=U + "material:short", max_requests=5, window_seconds=60)
+        beta_base = "https://example.invalid/synthetic/beta"
+        beta_rule = rule(
+            source_id=U + "source:beta",
+            material_id=U + "material:beta",
+            url_prefixes=(beta_base,),
+            max_requests=1,
+            window_seconds=10,
+        )
+        h = Harness(rules=[long_rule, short_rule, beta_rule], now=1000)
+
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1001
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+
+        def boom(_):
+            raise OSError("network error")
+
+        h.now = 1065
+        h.gate._fetch = boom
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:short", store=False)).reasons,
+            ("fetch_failed",),
+        )
+        h.gate._fetch = h.fetch
+
+        # Failed short-window attempt neither wipes earlier long-window timestamps nor frees a slot.
+        h.now = 1066
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+
+        # A distinct source keeps its own shorter 10s window independent of alpha's 3600s window.
+        beta_req = req(
+            source_id=U + "source:beta",
+            material_id=U + "material:beta",
+            url=beta_base + "/page",
+            store=False,
+        )
+        self.assertEqual(h.gate.request(beta_req).status, "sent")
+        self.assertEqual(h.gate.request(beta_req).reasons, ("request_limit_reached",))
+        h.now = 1076
+        self.assertEqual(h.gate.request(beta_req).status, "sent")
+
+    def test_generator_rules_pruning_and_backward_clock_step(self):
+        rules = (
+            r for r in (
+                rule(material_id=U + "material:long", max_requests=2, window_seconds=3600),
+                rule(material_id=U + "material:short", max_requests=5, window_seconds=60),
+            )
+        )
+        h = Harness(rules=rules, now=1000)
+
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+        h.now = 1001
+        self.assertEqual(h.gate.request(req(material_id=U + "material:long", store=False)).status, "sent")
+
+        # Backward clock step fails closed: prior timestamps remain counted.
+        h.now = 995
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+
+        # Short-window request after 60s retains long-window timestamps.
+        h.now = 1065
+        self.assertEqual(h.gate.request(req(material_id=U + "material:short", store=False)).status, "sent")
+        self.assertEqual(
+            h.gate.request(req(material_id=U + "material:long", store=False)).reasons,
+            ("request_limit_reached",),
+        )
+
+        # Past the max window (3600s after 1065), expired entries are pruned on send.
+        h.now = 4665
+        self.assertEqual(h.gate.request(req(material_id=U + "material:short", store=False)).status, "sent")
+        self.assertEqual(h.gate._sent[U + "source:alpha"], [4665])
+
 
 if __name__ == "__main__":
     unittest.main()
