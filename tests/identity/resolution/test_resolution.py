@@ -1,6 +1,7 @@
 """Offline tests for synthetic reversible entity resolution."""
 from __future__ import annotations
 
+from itertools import permutations
 from pathlib import Path
 import sys
 import unittest
@@ -69,6 +70,35 @@ class ProposeTests(unittest.TestCase):
                      [{"id": A, "kind": "k"}, {"id": A, "kind": "k"}]):
             with self.assertRaises(ResolutionError):
                 propose(recs)
+
+    def test_malformed_external_ids_rejected_with_fixed_text(self):
+        for ids in (None, "hub:1", {"scheme": "hub", "value": "1"}, [None], ["hub:1"], [{}],
+                    [{"scheme": "hub"}], [{"kind": "doi", "value": "1"}],
+                    [{"scheme": "hub", "value": ["1"]}], [{"scheme": "hub", "value": 1}],
+                    [{"scheme": "hub", "value": None}], [{"scheme": "hub", "value": " "}],
+                    [{"scheme": "", "value": "1"}]):
+            with self.subTest(external_ids=ids):
+                with self.assertRaises(ResolutionError) as cm:
+                    propose([{"id": A, "kind": "model_family", "external_ids": ids},
+                             {"id": B, "kind": "model_family", "external_ids": ids}])
+                self.assertEqual(str(cm.exception), "malformed record")
+
+    def test_blank_label_or_placeholder_hash_is_not_evidence(self):
+        for fields in ({"label": ""}, {"label": "   "}, {"label": "\t\n"},
+                       {"sha256": "unknown"}, {"sha256": " "}, {"sha256": "a" * 63}, {"sha256": "A" * 64},
+                       {"sha256": "a" * 64 + "\n"}, {"sha256": 1}):
+            with self.subTest(fields=fields):
+                self.assertEqual(propose([{"id": A, "kind": "model_family", **fields},
+                                          {"id": B, "kind": "model_family", **fields}]), [])
+
+    def test_input_order_does_not_change_proposals(self):
+        recs = [{"id": A, "kind": "model_family", "label": "x", "version": "1"},
+                {"id": B, "kind": "model_family", "label": "x", "version": "2"},
+                {"id": C, "kind": "model_family", "label": "x", "version": "1"}]
+        expected = propose(recs)
+        self.assertEqual([(g["left"], g["right"]) for g in expected], [(A, B), (A, C), (B, C)])
+        for order in permutations(recs):
+            self.assertEqual(propose(order), expected)
 
 
 class ChainTests(unittest.TestCase):

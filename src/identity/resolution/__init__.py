@@ -16,6 +16,7 @@ from typing import Any, Iterable, Mapping
 from jsonschema import Draft202012Validator
 
 _URN = re.compile(r"urn:pya:synthetic:[a-z0-9][a-z0-9:._-]{0,127}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SCHEMA = json.loads((Path(__file__).resolve().parents[3] / "schemas/resolution-decision.schema.json").read_bytes())
 _VALIDATOR = Draft202012Validator(_SCHEMA)
 MAX_RECORDS = 4096
@@ -25,9 +26,18 @@ class ResolutionError(ValueError):
     """Fixed-text error; submitted values are never echoed."""
 
 
+def _non_empty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _record(r: Any) -> dict[str, Any]:
     if (not isinstance(r, dict) or not isinstance(r.get("id"), str) or _URN.fullmatch(r["id"]) is None
             or not isinstance(r.get("kind"), str)):
+        raise ResolutionError("malformed record")
+    external_ids = r.get("external_ids", [])
+    if not isinstance(external_ids, list) or not all(
+            isinstance(e, dict) and _non_empty_text(e.get("scheme")) and _non_empty_text(e.get("value"))
+            for e in external_ids):
         raise ResolutionError("malformed record")
     return r
 
@@ -37,12 +47,15 @@ def propose(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
     Order: exact artifact hash, then scoped external ID, then label text.
     Different kinds never match, so a family, a release and a provider
-    offering cannot collapse. A fork never matches its original. Even an
-    `exact` proposal still needs a recorded decision.
+    offering cannot collapse. A fork never matches its original. A blank
+    label is not evidence, and neither is a `sha256` that is not 64 lowercase
+    hex characters. Even an `exact` proposal still needs a recorded decision.
+    Pairs are ordered by ID, so input order does not matter.
     """
     items = [_record(r) for r in records]
     if len(items) > MAX_RECORDS:
         raise ResolutionError("too many records")
+    items.sort(key=lambda r: r["id"])
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for i, a in enumerate(items):
         for b in items[i + 1:]:
@@ -52,13 +65,14 @@ def propose(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 continue
             reasons: list[str] = []
             evidence: list[str] = []
-            if a.get("sha256") and a.get("sha256") == b.get("sha256"):
+            digest = a.get("sha256")
+            if digest == b.get("sha256") and isinstance(digest, str) and _SHA256.fullmatch(digest):
                 reasons.append("same_artifact_hash"); evidence.append("sha256")
             shared = {(e["scheme"], e["value"]) for e in a.get("external_ids", [])} & \
                      {(e["scheme"], e["value"]) for e in b.get("external_ids", [])}
             if shared:
                 reasons.append("same_scoped_external_id"); evidence.append("external_id")
-            fuzzy = (not reasons and isinstance(a.get("label"), str) and a.get("label") == b.get("label"))
+            fuzzy = (not reasons and _non_empty_text(a.get("label")) and a.get("label") == b.get("label"))
             if fuzzy:
                 reasons.append("same_label_only"); evidence.append("label")
             if not reasons:
