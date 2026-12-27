@@ -384,7 +384,7 @@ _GRAPHQL_ESCAPES = frozenset('"\\/bfnrt')
 
 
 def _lex_graphql(query: str) -> list[tuple[str, str]] | None:
-    """Tokenize a GraphQL document per spec 2.1/2.9, returning None on lexical errors."""
+    """Tokenize a document per GraphQL 2.1/2.9. None: invalid, or GitHub may read it differently."""
     tokens: list[tuple[str, str]] = []
     n = len(query)
     i = 0
@@ -395,32 +395,18 @@ def _lex_graphql(query: str) -> list[tuple[str, str]] | None:
             continue
         if ch == "#":
             i += 1
-            while i < n and query[i] not in ("\n", "\r"):
+            # The spec ends a comment at \r too, but GitHub only at \n. A lone \r could hide a mutation.
+            while i < n and query[i] != "\n":
                 cur = query[i]
-                if cur in ("\u2028", "\u2029") or (ord(cur) < 0x20 and cur != "\t"):
+                if cur in ("\u2028", "\u2029") or (
+                        ord(cur) < 0x20 and cur != "\t" and not query.startswith("\r\n", i)):
                     return None
                 i += 1
             continue
         if query.startswith('"""', i):
-            i += 3
-            closed = False
-            while i < n:
-                # Per GraphQL 2.9.4, only \""" is escaped in block strings; \\ is literal.
-                if query.startswith('\\"""', i):
-                    i += 4
-                    continue
-                if query.startswith('"""', i):
-                    i += 3
-                    closed = True
-                    break
-                cur = query[i]
-                if ord(cur) < 0x20 and cur not in ("\t", "\n", "\r"):
-                    return None
-                i += 1
-            if not closed:
-                return None
-            tokens.append(("STRING", ""))
-            continue
+            # GitHub closes some block strings earlier or later than the spec. That could hide a mutation
+            # too, and no caller needs them, so refuse them all.
+            return None
         if ch == '"':
             i += 1
             closed = False
