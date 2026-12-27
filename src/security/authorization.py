@@ -124,53 +124,29 @@ _SENSITIVE_KEY = re.compile("(?i)" + _SENSITIVE)
 _SIGNED_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"']*[?&](?:x-amz-signature|signature|sig|token|access_token|key)=[^\s\"']*")
 # RFC 3986 authority userinfo ("scheme://<userinfo>@host"); stops before path, query, fragment or delimiters.
 _USERINFO_URL = re.compile(r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)([^\s/\\?#'\"<>`]+)@")
+# "scheme://user:pa/ss@host": an unencoded delimiter in the password hides its "@" from the pattern above.
+# Digits or a delimiter right after the colon read as a port, so "https://host:8443/@handle" is left alone.
+_RAW_PASSWORD_URL = re.compile(
+    r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)[^\s/?#'\"<>`@:\[]*:"
+    r"(?![0-9]{1,5}\b|[\s/\\?#'\"<>`])[^\r\n@]{1,256}@(?:\S*@)?")
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
 # "Name: value" where the name contains a sensitive word; the rest of the line is masked.
 _HEADER_LINE = re.compile(r"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*" + _SENSITIVE + r"[A-Za-z0-9_-]*[ \t]*:)[^\r\n]*")
 # "name=value" (query string or form body, scheme optional) where the name contains a sensitive word.
 _PARAM = re.compile(r"(?i)(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*" + _SENSITIVE + r"[A-Za-z0-9_.-]*=)[^&;\s\"'#]*")
-_MAX_DEPTH = 16
 REDACTED = "[redacted]"
-
-
-def _json_nesting_exceeds(text: str, max_depth: int) -> bool:
-    """Return True when JSON container nesting exceeds max_depth (ignoring string contents)."""
-    nesting = 0
-    in_string = False
-    escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char in "{[":
-            nesting += 1
-            if nesting > max_depth:
-                return True
-        elif char in "}]":
-            if nesting > 0:
-                nesting -= 1
-    return False
 
 
 def _redact_text(value: str, depth: int) -> str:
     stripped = value.strip()
     if (stripped[:1], stripped[-1:]) in (("{", "}"), ("[", "]")):
-        too_deep = _json_nesting_exceeds(stripped, _MAX_DEPTH)
-        parsed = None
-        if not too_deep:
-            try:
-                parsed = json.loads(stripped)
-            except RecursionError:
-                too_deep = True
-            except ValueError:
-                parsed = None
+        parsed, too_deep = None, False
+        try:
+            parsed = json.loads(stripped)
+        except RecursionError:
+            too_deep = True
+        except ValueError:
+            pass
         # Raise outside the handler so __cause__ and __context__ remain None.
         if too_deep:
             raise AuthorizationError("telemetry too deep")
@@ -178,6 +154,7 @@ def _redact_text(value: str, depth: int) -> str:
             return json.dumps(redact(parsed, depth + 1))
     value = _SIGNED_URL.sub(REDACTED, value)
     value = _USERINFO_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
+    value = _RAW_PASSWORD_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
     value = _HEADER_LINE.sub(lambda m: m.group(1) + " " + REDACTED, value)
     value = _PARAM.sub(lambda m: m.group(1) + REDACTED, value)
     return _BEARER.sub(REDACTED, value)
@@ -191,10 +168,11 @@ def redact(value: object, _depth: int = 0) -> object:
     contains the same words, bearer/basic text, URL userinfo credentials, signed URLs,
     and strings that parse as a JSON object or array (redacted and re-encoded). Not
     covered: other encodings (for example base64 or XML), quoted non-JSON key/value
-    text, and sensitive values that do not follow a sensitive name. This is a draft
-    filter for synthetic fixtures, not proof that real telemetry is safe.
+    text, sensitive values that do not follow a sensitive name, and URL credentials
+    whose unencoded delimiters read as a host, port or path (``https://user:12/34@host``).
+    This is a draft filter for synthetic fixtures, not proof that real telemetry is safe.
     """
-    if _depth > _MAX_DEPTH:
+    if _depth > 16:
         raise AuthorizationError("telemetry too deep")
     if isinstance(value, dict):
         return {k: REDACTED if isinstance(k, str) and _SENSITIVE_KEY.search(k) else redact(v, _depth + 1)

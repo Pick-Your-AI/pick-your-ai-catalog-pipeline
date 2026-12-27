@@ -254,6 +254,22 @@ class AuthorizationTests(unittest.TestCase):
         self.assertNotIn("SUPER_SECRET_PASS", embedded)
         self.assertEqual(json.loads(embedded)["url"], f"https://{REDACTED}@api.example.invalid/v1/items")
 
+    def test_redaction_url_password_with_unencoded_delimiter(self):
+        cases = [(f"postgres://svc_user:PASS{char}WORD@db.example.invalid:5432/app",
+                  f"postgres://{REDACTED}@db.example.invalid:5432/app") for char in "/\\?# '\"<>`"]
+        cases += [
+            ("redis://:PASS/WORD@cache.example.invalid:6379/0", f"redis://{REDACTED}@cache.example.invalid:6379/0"),
+            ("https://user:PASS/W@RD/1@api.example.invalid/v1", f"https://{REDACTED}@api.example.invalid/v1"),
+            ("http://CORP\\svc_user:PASSWORD@proxy.example.invalid:8080",
+             f"http://{REDACTED}@proxy.example.invalid:8080"),
+            ("connect https://user:PASS/WORD@api.example.invalid failed, mail ops@example.invalid",
+             f"connect https://{REDACTED}@api.example.invalid failed, mail ops@example.invalid"),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(redact(raw), expected)
+                self.assertEqual(redact(expected), expected)
+
     def test_redaction_url_userinfo_safe_controls(self):
         controls = (
             "user@example.com",
@@ -263,6 +279,13 @@ class AuthorizationTests(unittest.TestCase):
             "https://example.invalid/path?user=a@b",
             "https://example.invalid?user=a@b",
             "https://example.invalid#user@section",
+            "https://example.invalid:8443/@handle",
+            "https://example.invalid:8443, or mail user@example.com",
+            "https://example.invalid: mail user@example.com",
+            "http://[::1]:8080/@handle",
+            "file://C:/node_modules/@scope/pkg/index.js",
+            "mongodb://db1.example.invalid:27017,db2.example.invalid:27017/app?owner=a@b",
+            "http://localhost:port\nmail user@example.com",
             "see https://example.invalid/docs or contact user@example.com",
             "{'url': 'https://example.invalid', 'email': 'user@example.com'}",
             "<https://example.invalid><user@example.com>",
@@ -301,6 +324,10 @@ class AuthorizationTests(unittest.TestCase):
         redacted_unclosed = redact(unclosed)
         self.assertNotIn("SECRET_7", redacted_unclosed)
         self.assertIn(f"https://{REDACTED}@api.example.invalid/v1", redacted_unclosed)
+
+        # Deeply nested text that is not JSON is ordinary text, not a refusal.
+        nested_text = "[a" * 17 + "]" * 17
+        self.assertEqual(redact(nested_text), nested_text)
 
         # Balanced non-JSON brackets do not trigger the nesting guard and still redact URLs.
         non_json = "[tag] " * 30 + "https://u:SECRET_8@api.example.invalid/v1"
