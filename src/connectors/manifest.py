@@ -6,7 +6,6 @@ the repository schema.
 """
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 
@@ -23,19 +22,22 @@ def load_schema():
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
+_VALIDATOR = Draft202012Validator(load_schema())  # read once, at import
+
+
 def _plain(value):
     """Return a deep plain-JSON copy; reject NaN, custom types and cycles."""
     return json.loads(json.dumps(value, allow_nan=False))
 
 
-def manifest_errors(manifest):
-    """Return a list of fixed-text errors. An empty list means a usable manifest."""
+def _check(manifest):
+    """Copy the manifest once, check that copy and return it with its errors."""
     try:
         manifest = _plain(manifest)
     except (TypeError, ValueError, RecursionError):
-        return ["manifest is not plain JSON"]
-    if not Draft202012Validator(load_schema()).is_valid(manifest):
-        return ["manifest does not match schemas/connector-manifest.schema.json"]
+        return None, ["manifest is not plain JSON"]
+    if not _VALIDATOR.is_valid(manifest):
+        return None, ["manifest does not match schemas/connector-manifest.schema.json"]
     errors = []
     if any(type(value) is not int for value in manifest["quotas"].values()):
         errors.append("quota is not a whole number")
@@ -63,12 +65,17 @@ def manifest_errors(manifest):
                 errors.append("destination refers to a credential outside its scope")
     if set(declared) - used:
         errors.append("declared credential is not used by any scope")
-    return errors
+    return manifest, errors
+
+
+def manifest_errors(manifest):
+    """Return a list of fixed-text errors. An empty list means a usable manifest."""
+    return _check(manifest)[1]
 
 
 def load_manifest(manifest):
     """Validate and return a private deep copy that the caller cannot change later."""
-    errors = manifest_errors(manifest)
+    manifest, errors = _check(manifest)
     if errors:
         raise ManifestError(errors[0])
-    return copy.deepcopy(_plain(manifest))
+    return manifest
