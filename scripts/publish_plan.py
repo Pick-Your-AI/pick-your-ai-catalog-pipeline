@@ -371,6 +371,245 @@ class Journal:
         return current, True
 
 
+_GRAPHQL_IGNORED = frozenset(" \t\n\r,\ufeff")
+_GRAPHQL_NAME_START = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
+_GRAPHQL_NAME_CONT = _GRAPHQL_NAME_START | frozenset("0123456789")
+_GRAPHQL_DIGITS = frozenset("0123456789")
+_GRAPHQL_HEX = frozenset("0123456789abcdefABCDEF")
+_GRAPHQL_PUNCT = frozenset("!$&():=@[]{|}")
+_GRAPHQL_DELIMITERS = {"{": "}", "(": ")", "[": "]"}
+_GRAPHQL_CLOSERS = frozenset("})]")
+_GRAPHQL_LINE_SEPARATORS = frozenset("\n\r\u2028\u2029")
+_GRAPHQL_ESCAPES = frozenset('"\\/bfnrt')
+
+
+def _lex_graphql(query: str) -> list[tuple[str, str]] | None:
+    """Tokenize a GraphQL document per spec 2.1/2.9, returning None on lexical errors."""
+    tokens: list[tuple[str, str]] = []
+    n = len(query)
+    i = 0
+    while i < n:
+        ch = query[i]
+        if ch in _GRAPHQL_IGNORED:
+            i += 1
+            continue
+        if ch == "#":
+            i += 1
+            while i < n and query[i] not in ("\n", "\r"):
+                cur = query[i]
+                if cur in ("\u2028", "\u2029") or (ord(cur) < 0x20 and cur != "\t"):
+                    return None
+                i += 1
+            continue
+        if query.startswith('"""', i):
+            i += 3
+            closed = False
+            while i < n:
+                # Per GraphQL 2.9.4, only \""" is escaped in block strings; \\ is literal.
+                if query.startswith('\\"""', i):
+                    i += 4
+                    continue
+                if query.startswith('"""', i):
+                    i += 3
+                    closed = True
+                    break
+                cur = query[i]
+                if ord(cur) < 0x20 and cur not in ("\t", "\n", "\r"):
+                    return None
+                i += 1
+            if not closed:
+                return None
+            tokens.append(("STRING", ""))
+            continue
+        if ch == '"':
+            i += 1
+            closed = False
+            while i < n:
+                cur = query[i]
+                if cur == '"':
+                    i += 1
+                    closed = True
+                    break
+                if cur in _GRAPHQL_LINE_SEPARATORS or (ord(cur) < 0x20 and cur != "\t"):
+                    return None
+                if cur == "\\":
+                    i += 1
+                    if i >= n:
+                        return None
+                    esc = query[i]
+                    if esc in _GRAPHQL_ESCAPES:
+                        i += 1
+                        continue
+                    if esc == "u":
+                        i += 1
+                        if i < n and query[i] == "{":
+                            i += 1
+                            hex_start = i
+                            while i < n and query[i] in _GRAPHQL_HEX:
+                                i += 1
+                            if i == hex_start or i >= n or query[i] != "}":
+                                return None
+                            i += 1
+                            continue
+                        if i + 4 > n or any(c not in _GRAPHQL_HEX for c in query[i:i + 4]):
+                            return None
+                        i += 4
+                        continue
+                    return None
+                i += 1
+            if not closed:
+                return None
+            tokens.append(("STRING", ""))
+            continue
+        if query.startswith("...", i):
+            tokens.append(("PUNCT", "..."))
+            i += 3
+            continue
+        if ch in _GRAPHQL_PUNCT:
+            tokens.append(("PUNCT", ch))
+            i += 1
+            continue
+        if ch in _GRAPHQL_NAME_START:
+            start = i
+            i += 1
+            while i < n and query[i] in _GRAPHQL_NAME_CONT:
+                i += 1
+            tokens.append(("NAME", query[start:i]))
+            continue
+        if ch == "-" or ch in _GRAPHQL_DIGITS:
+            start = i
+            if ch == "-":
+                i += 1
+                if i >= n or query[i] not in _GRAPHQL_DIGITS:
+                    return None
+            if query[i] == "0":
+                i += 1
+                if i < n and query[i] in _GRAPHQL_DIGITS:
+                    return None
+            else:
+                while i < n and query[i] in _GRAPHQL_DIGITS:
+                    i += 1
+            if i < n and query[i] == ".":
+                i += 1
+                if i >= n or query[i] not in _GRAPHQL_DIGITS:
+                    return None
+                while i < n and query[i] in _GRAPHQL_DIGITS:
+                    i += 1
+            if i < n and query[i] in ("e", "E"):
+                i += 1
+                if i < n and query[i] in ("+", "-"):
+                    i += 1
+                if i >= n or query[i] not in _GRAPHQL_DIGITS:
+                    return None
+                while i < n and query[i] in _GRAPHQL_DIGITS:
+                    i += 1
+            if i < n and (query[i] in _GRAPHQL_NAME_START or query[i] == "."):
+                return None
+            tokens.append(("NUMBER", query[start:i]))
+            continue
+        return None
+    return tokens
+
+
+def _skip_balanced(tokens: list[tuple[str, str]], start: int, opener: str) -> int | None:
+    if start >= len(tokens) or tokens[start] != ("PUNCT", opener):
+        return None
+    stack = [_GRAPHQL_DELIMITERS[opener]]
+    idx = start + 1
+    while idx < len(tokens) and stack:
+        kind, value = tokens[idx]
+        if kind == "PUNCT":
+            if value in _GRAPHQL_DELIMITERS:
+                stack.append(_GRAPHQL_DELIMITERS[value])
+            elif value in _GRAPHQL_CLOSERS:
+                if value != stack[-1]:
+                    return None
+                stack.pop()
+        idx += 1
+    return idx if not stack else None
+
+
+def _skip_directives(tokens: list[tuple[str, str]], idx: int) -> int | None:
+    n = len(tokens)
+    while idx < n and tokens[idx] == ("PUNCT", "@"):
+        idx += 1
+        if idx >= n or tokens[idx][0] != "NAME":
+            return None
+        idx += 1
+        if idx < n and tokens[idx] == ("PUNCT", "("):
+            end = _skip_balanced(tokens, idx, "(")
+            if end is None or end == idx + 2:
+                return None
+            idx = end
+    return idx
+
+
+def _is_read_only_graphql(query: Any) -> bool:
+    """Fail-closed check allowing only valid read-only GraphQL query documents."""
+    if type(query) is not str:
+        return False
+    tokens = _lex_graphql(query)
+    if not tokens:
+        return False
+    n = len(tokens)
+    idx = 0
+    operations = 0
+    anonymous_operations = 0
+    while idx < n:
+        kind, value = tokens[idx]
+        if kind == "PUNCT" and value == "{":
+            end = _skip_balanced(tokens, idx, "{")
+            if end is None or end == idx + 2:
+                return False
+            operations += 1
+            anonymous_operations += 1
+            idx = end
+            continue
+        if kind == "NAME" and value == "query":
+            idx += 1
+            named = False
+            if idx < n and tokens[idx][0] == "NAME":
+                named = True
+                idx += 1
+            if idx < n and tokens[idx] == ("PUNCT", "("):
+                end = _skip_balanced(tokens, idx, "(")
+                if end is None or end == idx + 2:
+                    return False
+                idx = end
+            idx = _skip_directives(tokens, idx)
+            if idx is None:
+                return False
+            end = _skip_balanced(tokens, idx, "{")
+            if end is None or end == idx + 2:
+                return False
+            operations += 1
+            if not named:
+                anonymous_operations += 1
+            idx = end
+            continue
+        if kind == "NAME" and value == "fragment":
+            idx += 1
+            if idx >= n or tokens[idx][0] != "NAME" or tokens[idx][1] == "on":
+                return False
+            idx += 1
+            if idx >= n or tokens[idx] != ("NAME", "on"):
+                return False
+            idx += 1
+            if idx >= n or tokens[idx][0] != "NAME":
+                return False
+            idx += 1
+            idx = _skip_directives(tokens, idx)
+            if idx is None:
+                return False
+            end = _skip_balanced(tokens, idx, "{")
+            if end is None or end == idx + 2:
+                return False
+            idx = end
+            continue
+        return False
+    return operations > 0 and (anonymous_operations == 0 or operations == 1)
+
+
 class GitHub:
     """No token acquisition, shell interpolation, login or approval bypass."""
     def __init__(self, writable=False, delay=1.0, runner=subprocess.run,
@@ -428,7 +667,11 @@ class GitHub:
         return [item for page in value for item in page]
 
     def graphql(self, query: str, variables: dict):
-        mutation = query.lstrip().startswith("mutation")
+        mutation = not _is_read_only_graphql(query)
+        if mutation and not self.writable:
+            raise PublicationError("A read-only invocation attempted a mutation")
+        if type(query) is not str:
+            raise PublicationError("GraphQL query must be a string")
         value = self.run(["api", "--hostname", "github.com", "graphql", "--input", "-"],
                          {"query": query, "variables": variables}, mutation=mutation)
         if not isinstance(value, dict) or not isinstance(value.get("data"), dict):

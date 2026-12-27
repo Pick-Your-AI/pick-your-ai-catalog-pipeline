@@ -640,5 +640,136 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(api.rest.call_args.args, (f"repos/{pub.REPO}/issues/2/dependencies/blocked_by", "POST", {"issue_id": 101}))
 
 
+class GraphQLReadOnlyGuardTest(unittest.TestCase):
+    def test_readonly_blocks_all_mutation_subscription_and_malformed_bypasses(self):
+        class SpoofedQuery(str):
+            def lstrip(self, *args, **kwargs):
+                return "query { viewer { login } }"
+
+            def startswith(self, *args, **kwargs):
+                return False
+
+        runner = Mock(side_effect=AssertionError("read-only graphql must not invoke runner"))
+        api = pub.GitHub(writable=False, runner=runner)
+        blocked = [
+            ("plain-mutation", "mutation { deleteIssue(input: {}) { clientMutationId } }"),
+            ("named-mutation", "mutation DeleteIt { deleteIssue(input: {}) { clientMutationId } }"),
+            ("comment-lf-mutation", "# comment\nmutation { deleteIssue(input: {}) { clientMutationId } }"),
+            ("comment-cr-mutation", "# comment\rmutation { deleteIssue(input: {}) { clientMutationId } }"),
+            ("trailing-comment-cr-mutation", "query { viewer { login } } # comment\rmutation M { deleteBranch }"),
+            ("fragment-before-mutation", "fragment F on Issue { id }\nmutation { updateIssue(input: {}) { clientMutationId } }"),
+            ("fragment-before-subscription", "fragment F on Issue { id }\nsubscription S { events }"),
+            ("comma-prefixed-mutation", ",mutation { updateIssue(input: {}) { clientMutationId } }"),
+            ("comma-separated-multi-op", "query { viewer { login } },mutation M { deleteBranch }"),
+            ("bom-prefixed-mutation", "\ufeffmutation { updateIssue(input: {}) { clientMutationId } }"),
+            ("multi-op-query-mutation", "query Q { viewer { login } }\nmutation M { updateIssue(input: {}) { clientMutationId } }"),
+            ("shorthand-then-mutation", "{ viewer { login } } mutation { deleteBranch }"),
+            ("multi-op-query-subscription", "query Q { viewer { login } }\nsubscription S { events }"),
+            ("named-subscription", "subscription S { events }"),
+            ("anon-subscription", "subscription { events }"),
+            ("block-string-2bs-mutation", 'query Q($a: String = """a\\\\""" """) { viewer { login } }\nmutation M { deleteBranch }\n# """'),
+            ("block-string-2bs-subscription", 'query Q($a: String = """a\\\\""" """) { viewer { login } }\nsubscription S { events }\n# """'),
+            ("block-string-3bs-mutation", 'query Q($a: String = """a\\\\\\""" """) { viewer { login } }\nmutation M { deleteBranch }\n# """'),
+            ("block-string-escaped-close-mutation", 'query Q($a: String = """hello \\"""""" ) { viewer { login } }\nmutation M { deleteBranch }'),
+            ("block-string-unterminated-escape", 'query Q($a: String = """\\""") { viewer { login } }'),
+            ("block-string-unterminated-comment-quote", 'query { a(x: """unterminated) } mutation { deleteBranch } # "'),
+            ("block-string-closes-on-comment-unbalanced", 'query { a(x: """unterminated) } mutation { deleteBranch } # """'),
+            ("single-string-escaped-backslash-mutation", 'query Q($a: String = "hello \\\\") { viewer { login } } mutation M { deleteBranch } # "'),
+            ("single-string-raw-lf", 'query Q($a: String = "unterminated\nmutation M { deleteBranch }\n# ") { viewer { login } }'),
+            ("single-string-raw-cr", 'query Q($a: String = "unterminated\rmutation M { deleteBranch }\r# ") { viewer { login } }'),
+            ("single-string-raw-crlf", 'query Q($a: String = "unterminated\r\nmutation M { deleteBranch }\r\n# ") { viewer { login } }'),
+            ("single-string-escaped-lf", 'query Q($a: String = "unterminated\\\nmutation M { deleteBranch }\n# ") { viewer { login } }'),
+            ("single-string-escaped-cr", 'query Q($a: String = "unterminated\\\rmutation M { deleteBranch }\r# ") { viewer { login } }'),
+            ("single-string-invalid-escape", 'query Q($a: String = "bad\\q") { viewer { login } }'),
+            ("single-string-invalid-unicode-escape", 'query Q($a: String = "bad\\u12") { viewer { login } }'),
+            ("single-string-unterminated", 'query { a(x: "unterminated'),
+            ("single-string-brace-then-mutation", 'query { a(x: "{") } mutation { deleteBranch }'),
+            ("block-string-brace-then-mutation", 'query { a(x: """{""") } mutation { deleteBranch }'),
+            ("comment-unicode-ls-mutation", "# ok\u2028mutation { deleteBranch }"),
+            ("empty-string", ""),
+            ("whitespace-only", "   \n\t  "),
+            ("comma-only", ",,,"),
+            ("comment-only", "# query { viewer { login } }"),
+            ("fragment-only", "fragment F on Issue { id }"),
+            ("fragment-named-on", "fragment on on Issue { id } query { viewer { login } }"),
+            ("two-anonymous-shorthands", "{ viewer { login } } { viewer { id } }"),
+            ("anonymous-and-named-query", "query { viewer { login } } query B { viewer { id } }"),
+            ("sdl-type", "type Query { viewer: String }"),
+            ("leading-description", '"""doc""" query { viewer { login } }'),
+            ("unclosed-brace", "query { viewer { login }"),
+            ("extra-closing-brace", "query { viewer { login } } }"),
+            ("mismatched-delimiters", "query Q($a: In = { x: 1 ) }) { viewer { login } }"),
+            ("empty-selection-set", "query {}"),
+            ("empty-variable-defs", "query() { viewer { login } }"),
+            ("invalid-leading-zero-number", "query { a(n: 01) }"),
+            ("number-followed-by-name", "query { a(n: 1mutation) }"),
+            ("stray-dot", "query { a.b }"),
+            ("non-string-none", None),
+            ("non-string-int", 123),
+            ("non-string-bytes", b"query { viewer { login } }"),
+            ("non-string-list", ["query { viewer { login } }"]),
+            ("str-subclass", SpoofedQuery("mutation { deleteBranch }")),
+        ]
+        for label, query in blocked:
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(pub.PublicationError, "read-only") as ctx:
+                    api.graphql(query, {})
+                self.assertIsNone(ctx.exception.__cause__)
+                self.assertIsNone(ctx.exception.__context__)
+        runner.assert_not_called()
+
+    def test_readonly_allows_valid_queries_with_comments_strings_fragments_and_field_names(self):
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, '{"data":{"viewer":{"login":"ok"}}}', ""))
+        api = pub.GitHub(writable=False, runner=runner)
+        allowed = [
+            ("compact-query", "query{viewer{login}}"),
+            ("shorthand-query", "{ viewer { login } }"),
+            ("comment-prefixed", '# mutation subscription """ "\nquery { viewer { login } }'),
+            ("bom-prefixed", "\ufeffquery { viewer { login } }"),
+            ("comma-prefixed", ",query { viewer { login } }"),
+            ("fragment-before-query", "fragment F on Issue { id }\nquery { viewer { login ...F } }"),
+            ("fragment-before-shorthand", "fragment F on Issue { id }\n{ viewer { login ...F } }"),
+            ("query-before-fragment", "query { viewer { login ...F } }\nfragment F on Issue { id }"),
+            ("mutation-field-and-alias", "query($mutation: String) { mutation: viewer { mutation subscription } }"),
+            ("input-object-and-directives", 'query GetRepo($owner: String = "mutation", $n: Int = 10, $f: Float = -1.5e+2, $in: In = { mutation: "x", empty: {} }) @dir(a: 1) { repository(owner: $owner) { id } }'),
+            ("single-line-strings", 'query Q($a: String = "mutation", $b: String = "a\\"subscription\\\\", $c: String = "\\u0041\\u{1F600}") { viewer { login } }'),
+            ("block-string-escaped-quote", 'query Q($a: String = """hello \\""" mutation subscription """) { viewer { login } }'),
+            ("block-string-leading-escape", 'query Q($a: String = """\\"""mutation""") { viewer { login } }'),
+            ("block-string-literal-bs-before-escape", 'query Q($a: String = """a\\\\""" mutation """) { viewer { login } }'),
+            ("block-string-escaped-then-close", 'query Q($a: String = """hello \\"""""" ) { viewer { login } }'),
+            ("block-string-multiline-crlf", 'query Q($a: String = """line1\r\nmutation\r\nline2""") { viewer { login } }'),
+            ("empty-block-and-single-strings", 'query Q($a: String = """""", $b: String = "") { viewer { login } }'),
+            ("two-named-queries", "query A { viewer { login } } query B { viewer { id } }"),
+            ("deeply-nested-query", "query " + "{ a " * 1200 + "{ id }" + " }" * 1200),
+        ]
+        for label, query in allowed:
+            with self.subTest(label=label):
+                data = api.graphql(query, {})
+                self.assertEqual(data, {"viewer": {"login": "ok"}})
+        self.assertEqual(runner.call_count, len(allowed))
+
+    def test_writable_allows_mutations_and_marks_them_as_writes_while_rejecting_non_strings(self):
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, '{"data":{"ok":true}}', ""))
+        api = pub.GitHub(writable=True, delay=0, runner=runner)
+        mutations = [
+            "mutation($input:UpdateProjectV2Input!){updateProjectV2(input:$input){projectV2{id}}}",
+            "# comment\nmutation { deleteIssue(input: {}) { clientMutationId } }",
+            "fragment F on Issue { id }\nmutation { updateIssue(input: {}) { clientMutationId } }",
+            ",mutation { updateIssue(input: {}) { clientMutationId } }",
+            "\ufeffmutation { updateIssue(input: {}) { clientMutationId } }",
+            "query Q { viewer { login } } mutation M { updateIssue(input: {}) { clientMutationId } }",
+            "subscription S { events }",
+        ]
+        for query in mutations:
+            with self.subTest(query=query):
+                api.last_write = 0.0
+                self.assertEqual(api.graphql(query, {}), {"ok": True})
+                self.assertGreater(api.last_write, 0.0)
+        self.assertEqual(runner.call_count, len(mutations))
+        with self.assertRaisesRegex(pub.PublicationError, "string"):
+            api.graphql(None, {})
+        self.assertEqual(runner.call_count, len(mutations))
+
+
 if __name__ == "__main__":
     unittest.main()
