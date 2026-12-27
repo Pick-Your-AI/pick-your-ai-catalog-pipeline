@@ -390,6 +390,9 @@ def identity_case_errors(root=ROOT):
         if errors:
             return errors
         known = {record["id"] for record in identities}
+        reference_ids = [reference.get("reference_id") for reference in cases["historical_references"]]
+        if not all(map(_synthetic_identity, reference_ids)) or len(set(reference_ids)) != len(reference_ids):
+            errors.append(f"{name}: each historical reference needs its own synthetic reference_id")
         for reference in cases["historical_references"]:
             if reference["target_id"] not in known:
                 errors.append(f"{name}: historical reference does not resolve by stable ID")

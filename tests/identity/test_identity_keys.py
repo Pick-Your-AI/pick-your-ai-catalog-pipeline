@@ -133,7 +133,8 @@ class PinnedReleaseTests(unittest.TestCase):
     def test_floating_and_range_versions_are_rejected(self):
         for version in ["latest", "LATEST", "Stable", "current", "main", "head", "nightly", "*",
                         "^1", "~1.2", ">=1.0", "1.x", "1.*", "1.0||2.0", "1.0,2.0", "=1.0",
-                        "1.0-stable", "v2-current", "2026-default", "v2-nightly"]:
+                        "1.0-stable", "v2-current", "2026-default", "v2-nightly",
+                        "1.x.0", "1.0.x-beta", "1.+", "1.0.+"]:
             with self.subTest(version=version):
                 self.assertEqual(validate_identity(release(version)), ["unpinned_version"])
 
@@ -155,7 +156,8 @@ class PinnedReleaseTests(unittest.TestCase):
         self.assertNotIn("self_reference", validate_identity(bad_id))
 
     def test_exact_versions_are_accepted(self):
-        for version in ["1.0.0", "2026-06-01", "v2", "1.0.0-rc.1", "20260601T000000Z"]:
+        for version in ["1.0.0", "2026-06-01", "v2", "1.0.0-rc.1", "20260601T000000Z",
+                        "1.0.0+20130313", "1.0.0-next.5"]:
             with self.subTest(version=version):
                 self.assertEqual(validate_identity(release(version)), [])
 
@@ -258,6 +260,13 @@ class LabelAndHistoryTests(unittest.TestCase):
         with self.assertRaises(IdentityError):
             resolve(registry(), "Orbit 2")
 
+    def test_lookups_refuse_a_broken_registry(self):
+        records = registry()
+        for broken in ([{}], "bad", records + [records[0]]):
+            for lookup in (resolve, candidates_for_label):
+                with self.subTest(lookup=lookup.__name__), self.assertRaises(IdentityError):
+                    lookup(broken, records[0]["id"])
+
     def test_label_cannot_be_a_stable_id(self):
         for labels in [{"aliases": [U + "model_release:alpha-orbit-2"]}, {"name": U + "x"}]:
             with self.subTest(labels=labels):
@@ -349,10 +358,24 @@ class ExampleValidatorTests(unittest.TestCase):
             data["historical_references"][0]["target_id"] = U + "model_release:missing"
         self.assertTrue(self.run_with(mutate))
 
+    def test_each_historical_reference_needs_its_own_synthetic_id(self):
+        for bad in (None, "https://example.com/1", U + "reference:saved-artifact-pin-1"):
+            def mutate(data):
+                data["historical_references"][0]["reference_id"] = bad
+            with self.subTest(bad=bad):
+                self.assertEqual(len(self.run_with(mutate)), 1)
+
     def test_synthetic_marker_is_required(self):
         def mutate(data):
             data["synthetic"] = False
         self.assertTrue(self.run_with(mutate))
+
+    def test_each_historical_reference_needs_its_own_synthetic_id(self):
+        for bad in (None, "https://example.com/1", U + "reference:saved-artifact-pin-1"):
+            def mutate(data):
+                data["historical_references"][0]["reference_id"] = bad
+            with self.subTest(bad=bad):
+                self.assertEqual(len(self.run_with(mutate)), 1)
 
     def test_duplicate_key_in_accepted_identities_fails(self):
         def mutate(data):

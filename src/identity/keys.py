@@ -90,7 +90,9 @@ def is_floating(value: str) -> bool:
     """True for a name that can move to a different release over time."""
     lowered = value.lower()
     return (lowered in _FLOATING_TAGS or any(c in _RANGE_CHARS for c in value)
-            or lowered.endswith(_FLOATING_SUFFIXES))
+            or lowered.endswith(_FLOATING_SUFFIXES)
+            # "1.x.0" and "1.0.x-beta" are npm ranges, "1.+" is a Gradle range.
+            or re.search(r"\d\.(?:x[.-]|\+\Z)", lowered) is not None)
 
 
 def _component_error(kind_of_value: str, value) -> str | None:
@@ -218,9 +220,17 @@ def check_registry(records) -> list[tuple[int, str]]:
     return errors
 
 
+def _checked(records) -> list[dict]:
+    """Return the records, or raise the first code from check_registry."""
+    errors = check_registry(records)
+    if errors:
+        raise IdentityError(errors[0][1])
+    return records
+
+
 def resolve(records, stable_id: str) -> dict:
     """Return the record for an exact stable ID. Labels are never resolved."""
-    for record in records:
+    for record in _checked(records):
         if record["id"] == stable_id:
             return record
     raise IdentityError("not_found")
@@ -232,7 +242,7 @@ def candidates_for_label(records, label: str) -> list[str]:
     A label can match several entities (for example the same product name
     from two vendors). The caller must choose by stable ID; this never picks one.
     """
-    return sorted(r["id"] for r in records
+    return sorted(r["id"] for r in _checked(records)
                   if label == r["labels"]["display_name"] or label in r["labels"]["slugs"]
                   or label in r["labels"]["aliases"])
 
