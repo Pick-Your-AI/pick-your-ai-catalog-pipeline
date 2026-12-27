@@ -50,8 +50,13 @@ def encode_event(event: dict) -> bytes:
 
 
 def _decoded(entries: tuple[chain.Entry, ...]) -> list[tuple[chain.Entry, dict]]:
-    # Chain verification already rejected duplicate keys and bad JSON.
-    return [(entry, json.loads(entry.event)) for entry in entries]
+    # Chain verification already rejected duplicate keys and bad JSON, but it
+    # accepts any JSON object as an event.
+    decoded = [(entry, json.loads(entry.event)) for entry in entries]
+    validator = _schema_validator()
+    if not all(validator.is_valid(event) for _, event in decoded):
+        raise CorrectionError("Snapshot has an event that does not match the draft audit-event schema")
+    return decoded
 
 
 def _superseded(decoded) -> dict[str, tuple[int, dict]]:
@@ -64,7 +69,27 @@ def _superseded(decoded) -> dict[str, tuple[int, dict]]:
     return result
 
 
-def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> None:
+def _prior_stage(event: dict, stage: str | None, decoded, replaced) -> dict | None:
+    """The one event that a new stage advances from, or None.
+
+    Of several matches, the one that starts last counts, then the one recorded
+    last. A correction to other bytes replaces the correction before it, so the
+    stages of the older one no longer match.
+    """
+    subject, matches = event["subject"], []
+    for _, old in decoded:
+        if old["kind"] != event["kind"] or old["subject"]["object_id"] != subject["object_id"]:
+            continue
+        if old["subject"] != subject:
+            if event["kind"] == "correction":
+                matches = []
+        elif (old["stage"] == stage and old["outcome"] == "succeeded"
+                and old["event_id"] not in replaced):
+            matches.append(old)
+    return max(reversed(matches), key=lambda old: _instant(old["effective_from"]), default=None)
+
+
+def _check_new(event: dict, affected: bytes, decoded) -> None:
     subject = event["subject"]
     if _sha(affected) != subject["object_sha256"]:
         raise CorrectionError("Subject hash does not match the supplied object bytes")
@@ -99,39 +124,36 @@ def _check_new(event: dict, event_bytes: bytes, affected: bytes, decoded) -> Non
             raise CorrectionError("A correction must change the object or the recorded outcome")
     elif event["kind"] == "correction":
         advance_from = "planned" if event["stage"] == "attempted" else _STAGE_BEFORE.get(event["stage"])
-        stages = [old for _, old in decoded
-                  if old["kind"] == "correction" and old["stage"] == advance_from
-                  and old["outcome"] == "succeeded" and old["event_id"] not in replaced
-                  and old["subject"] == subject]
-        if advance_from is None or not stages:
+        prior = _prior_stage(event, advance_from, decoded, replaced)
+        if prior is None:
             raise CorrectionError("A correction must supersede an event or advance a prior correction stage")
-        if all(_instant(old["effective_from"]) > start for old in stages):
+        if _instant(prior["effective_from"]) > start:
             raise CorrectionError("Stage cannot start before the stage it advances from")
 
     needed = _STAGE_BEFORE.get(event["stage"])
     if needed is not None and event["outcome"] == "succeeded":
-        prior = [old for _, old in decoded
-                 if old["kind"] == event["kind"] and old["stage"] == needed
-                 and old["outcome"] == "succeeded" and old["event_id"] not in replaced
-                 and old["subject"] == subject]
-        if not prior:
+        prior = _prior_stage(event, needed, decoded, replaced)
+        if prior is None:
             raise CorrectionError("Stage needs a prior unsuperseded successful stage for the same object")
-        if all(_instant(old["effective_from"]) > start for old in prior):
+        if _instant(prior["effective_from"]) > start:
             raise CorrectionError("Stage cannot start before the stage it advances from")
         if event["stage"] == "accepted":
             if event["actor"]["role"] != "reviewer":
                 raise CorrectionError("Acceptance must name a reviewer role")
-            if any(old["actor"]["ref"] == event["actor"]["ref"] for old in prior):
+            if prior["actor"]["ref"] == event["actor"]["ref"]:
                 raise CorrectionError("Acceptance cannot reuse the actor of the attempt")
 
 
 def record(entries: tuple[chain.Entry, ...], *, chain_id: str, expected_head: str,
            expected_count: int, event: dict, object_bytes: bytes) -> tuple[chain.Entry, ...]:
-    """Verify the chain, check the event against its history and append it."""
+    """Verify the chain, check the event against its history and append it.
+
+    Every retained event must match the draft audit-event schema.
+    """
     chain.verify(entries, chain_id=chain_id, expected_head=expected_head,
                  expected_count=expected_count)
     event_bytes = encode_event(event)
-    _check_new(event, event_bytes, object_bytes, _decoded(entries))
+    _check_new(event, object_bytes, _decoded(entries))
     return chain.append(entries, chain_id=chain_id, event=event_bytes,
                         affected_objects={event["subject"]["object_id"]: object_bytes},
                         expected_head=expected_head, expected_count=expected_count)
@@ -143,6 +165,7 @@ def history(entries: tuple[chain.Entry, ...], *, chain_id: str, expected_head: s
 
     A superseded event stays in the result. Its effective interval ends at the
     start of the event that supersedes it, unless it already ended earlier.
+    Every retained event must match the draft audit-event schema.
     """
     chain.verify(entries, chain_id=chain_id, expected_head=expected_head,
                  expected_count=expected_count)
@@ -163,6 +186,7 @@ def history(entries: tuple[chain.Entry, ...], *, chain_id: str, expected_head: s
             "kind": event["kind"], "stage": event["stage"],
             "outcome": event["outcome"], "object_sha256": event["subject"]["object_sha256"],
             "effective_from": event["effective_from"], "effective_until": end,
+            "reason": event.get("reason"),
             "superseded_by": by[1]["event_id"] if by else None,
             "supersession_reason": by[1]["reason"] if by else None,
         })
