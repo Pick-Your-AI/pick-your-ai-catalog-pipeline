@@ -6,6 +6,7 @@ explicit unknown, never a silent pass.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Context, Decimal, InvalidOperation, localcontext
 import hashlib
 import json
@@ -58,6 +59,10 @@ def _check_claim(claim: Any) -> dict:
     if type(claim["observed_at"]) is not str or not re.match(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", claim["observed_at"]):
         raise AnomalyError("observed_at must be a UTC instant")
+    try:
+        datetime.strptime(claim["observed_at"], "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise AnomalyError("observed_at must be a UTC instant") from None
     if claim["field"] in ("price", "measurement") and claim["value"] != "unknown":
         if not _DECIMAL.match(claim["value"]):
             raise AnomalyError("Numeric values must be exact decimal strings")

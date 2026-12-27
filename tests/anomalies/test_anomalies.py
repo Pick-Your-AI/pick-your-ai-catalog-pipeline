@@ -84,6 +84,15 @@ class ConflictTests(unittest.TestCase):
         except AnomalyError as error:
             self.assertNotIn("SECRET", str(error))
 
+    def test_impossible_observation_times_are_rejected(self):
+        for value in ("2026-25-12T00:00:00Z", "2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z",
+                      "2026-11-01T24:00:00Z", "2026-11-01T00:60:00Z", "2026-11-01T00:00:60Z"):
+            with self.subTest(observed_at=value), self.assertRaisesRegex(
+                    AnomalyError, r"^observed_at must be a UTC instant$"):
+                group_conflicts([{**claim(1), "observed_at": value}])
+        leap_day = {**claim(2, value="2.00"), "observed_at": "2028-02-29T23:59:59Z"}
+        self.assertIn(leap_day, group_conflicts([claim(1), leap_day])["conflicts"][0]["candidates"])
+
 
 class DetectTests(unittest.TestCase):
     def kinds(self, prev, cur, th=TH):
