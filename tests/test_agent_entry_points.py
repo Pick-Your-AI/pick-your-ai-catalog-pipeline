@@ -158,10 +158,20 @@ class LlmsTxtTests(unittest.TestCase):
                 self.assertEqual(checks.check_llms_txt(root), [])
 
     def test_production_export_url_is_reported(self):
-        with RepositoryCopy() as root:
-            edit(root / "llms.txt", "## Usage",
-                 "## Data\n- [Catalog](https://github.com/Pick-Your-AI/x/raw/main/catalog.json): export\n\n## Usage")
-            self.assertProblem(root, "data export URL")
+        for name in ("catalog.json", "catalog%2ejson", "catalog%252ejson", "catalog.%2525256aSON"):
+            with self.subTest(name=name), RepositoryCopy() as root:
+                edit(root / "llms.txt", "## Usage",
+                     f"## Data\n- [Catalog](https://github.com/Pick-Your-AI/x/raw/main/{name}): export\n\n## Usage")
+                self.assertProblem(root, "data export URL")
+
+    def test_malformed_link_is_reported_instead_of_crashing(self):
+        for url in ("http://[", "https://[::1"):
+            with self.subTest(url=url), RepositoryCopy() as root:
+                edit(root / "llms.txt", "https://github.com/Pick-Your-AI/Knowledge-Base/issues/10", url)
+                self.assertProblem(root, f"malformed link: {url}")
+                data = root / checks.AGENT_DATA
+                data.write_text(f"{data.read_text(encoding='utf-8')}\n[bad]({url})\n", encoding="utf-8")
+                self.assertEqual(checks.check_consumer_inventory(root), [])
 
     def test_barred_source_is_reported(self):
         with RepositoryCopy() as root:

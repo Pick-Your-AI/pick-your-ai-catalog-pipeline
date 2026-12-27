@@ -211,11 +211,18 @@ def check_llms_txt(root: Path = ROOT) -> list[str]:
 
     for match in LINK.finditer(text):
         target = match.group("target")
-        parts = urlsplit(target)
+        try:
+            parts = urlsplit(target)
+        except ValueError:
+            problems.append(f"{LLMS_TXT}: malformed link: {target}")
+            continue
         if parts.scheme or parts.netloc:
             if not _is_allowed_org_url(target):
                 problems.append(f"{LLMS_TXT}: external link outside {ORG_PREFIX}: {target}")
-            if unquote(parts.path).lower().endswith((".json", ".jsonl", ".ndjson", ".csv")):
+            path = parts.path
+            while (decoded := unquote(path)) != path:  # every pass shortens the path
+                path = decoded
+            if path.lower().endswith((".json", ".jsonl", ".ndjson", ".csv")):
                 problems.append(f"{LLMS_TXT}: advertises a data export URL that no accepted release provides: {target}")
             continue
         if target.startswith("#") or target.startswith("/"):
@@ -260,11 +267,11 @@ def _linked_paths(markdown: str, base: Path, root: Path) -> set[str]:
     linked: set[str] = set()
     for match in LINK.finditer(markdown):
         target = match.group("target").partition("#")[0]
-        if target and not urlsplit(target).scheme:
-            try:
+        try:
+            if target and not urlsplit(target).scheme:
                 linked.add((base / target).resolve().relative_to(root.resolve()).as_posix())
-            except ValueError:
-                continue
+        except ValueError:  # a malformed link, or one that leaves the repository
+            continue
     return linked
 
 
