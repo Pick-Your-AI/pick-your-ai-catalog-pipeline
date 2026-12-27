@@ -121,7 +121,10 @@ def authorize(request: dict, grants: list, *, now: str, policy: dict | None = No
 
 _SENSITIVE = r"(?:authorization|cookie|token|secret|password|api[-_]?key|signature|credential)"
 _SENSITIVE_KEY = re.compile("(?i)" + _SENSITIVE)
-_SIGNED_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"']*[?&](?:x-amz-signature|signature|sig|token|access_token|key)=[^\s\"']*")
+# Only a signed URL sets group 1. Plain words and other URLs match too, so that the search moves past them.
+# Trying again from every letter inside them took quadratic time.
+_SIGNED_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*(?:://"
+                         r"(?:[^\s\"']*[?&](x-amz-signature|signature|sig|token|access_token|key)=)?[^\s\"']*)?")
 # RFC 3986 authority userinfo ("scheme://<userinfo>@host"); stops before path, query, fragment or delimiters.
 _USERINFO_URL = re.compile(r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)([^\s/\\?#'\"<>`]+)@")
 # "scheme://user:pa/ss@host": an unencoded delimiter in the password hides its "@" from the pattern above.
@@ -152,7 +155,7 @@ def _redact_text(value: str, depth: int) -> str:
             raise AuthorizationError("telemetry too deep")
         if isinstance(parsed, (dict, list)):
             return json.dumps(redact(parsed, depth + 1))
-    value = _SIGNED_URL.sub(REDACTED, value)
+    value = _SIGNED_URL.sub(lambda m: REDACTED if m.group(1) else m.group(), value)
     value = _USERINFO_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
     value = _HEADER_LINE.sub(lambda m: m.group(1) + " " + REDACTED, value)
     value = _PARAM.sub(lambda m: m.group(1) + REDACTED, value)

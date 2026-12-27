@@ -298,6 +298,14 @@ class AuthorizationTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(redact(text), text)
 
+    def test_redaction_long_hostile_text_stays_linear(self):
+        # No timer, so this cannot be flaky: a pattern that rescans the text needs many minutes per input.
+        for unit in ("a+", "a://b:"):
+            text = unit * (1_000_000 // len(unit))
+            with self.subTest(unit=unit):
+                out = redact(text + " https://a.invalid/?next=https://b.invalid/?sig=VAL7 token=VAL8")
+                self.assertEqual(out, f"{text} {REDACTED} token={REDACTED}")
+
     def test_redaction_deep_json_string_fails_closed_without_context_leak(self):
         deep_array = "[" * 20000 + "]" * 20000
         deep_object = '{"a":' * 20000 + '"PRIVATE_SENTINEL"' + "}" * 20000
