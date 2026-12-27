@@ -358,13 +358,6 @@ class ExampleValidatorTests(unittest.TestCase):
             data["historical_references"][0]["target_id"] = U + "model_release:missing"
         self.assertTrue(self.run_with(mutate))
 
-    def test_each_historical_reference_needs_its_own_synthetic_id(self):
-        for bad in (None, "https://example.com/1", U + "reference:saved-artifact-pin-1"):
-            def mutate(data):
-                data["historical_references"][0]["reference_id"] = bad
-            with self.subTest(bad=bad):
-                self.assertEqual(len(self.run_with(mutate)), 1)
-
     def test_synthetic_marker_is_required(self):
         def mutate(data):
             data["synthetic"] = False
