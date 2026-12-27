@@ -270,9 +270,11 @@ def _check_dates(value, errors, prefix=""):
 
 
 def registry_fixture_errors(root=ROOT):
-    """Check the synthetic CP-03.01 registry fixture: schema and synthetic markers.
+    """Check the synthetic CP-03.01 registry fixture.
 
-    Policy semantics are tested in tests/policy/. This check never grants a use.
+    This covers the schema, the synthetic markers and the evaluator's registry
+    checks. Policy semantics are tested in tests/policy/. This check never
+    grants a use.
     """
     name = REGISTRY_FIXTURE
     try:
@@ -299,6 +301,8 @@ def registry_fixture_errors(root=ROOT):
         if not _synthetic_identity(exclusion["source_id"]) or not _reserved_example_url(exclusion["authority_ref"]):
             errors.append(f"{name}: fixture exclusions require synthetic identities and reserved URLs")
     _check_dates(registry, errors, name + ":")
+    from src.policy.source_use import registry_errors  # builds its validator on import
+    errors.extend(f"{name}: {message}" for message in registry_errors(registry))
     return errors
 
 

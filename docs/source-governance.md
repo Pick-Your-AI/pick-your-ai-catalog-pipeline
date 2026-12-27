@@ -33,8 +33,8 @@ Each decision is one revision of one decision identity. It records:
   and reason;
 - conditions, notices and field exclusions as separate items with their own IDs;
 - the effective time and an expiry (`fixed`, or `none_stated` with a reason);
-- a status (`active`, `superseded`, `withdrawn`) and an optional `supersedes`
-  link;
+- a status (`active`, `superseded`, `withdrawn`) and a `supersedes` link, which
+  is required when the registry holds an earlier revision of the same decision;
 - the authority: a decision role, a reference and who recorded it. A role name
   is not an accepted person or a review.
 
@@ -62,7 +62,9 @@ contributing source:
    `owner_decision`);
 5. no exclusion in the decision covers that field and operation;
 6. the operation entry is `permit` with no conditions;
-7. for a production request, neither the registry nor the decision is synthetic.
+7. the request is not a production request. This draft is synthetic only, so a
+   production request is denied even when nothing in the registry is marked
+   synthetic.
 
 Every other case is a denial. This includes missing, `unknown`, `deny`,
 `conditional`, `revoked`, superseded, withdrawn, expired, not-yet-effective,
@@ -71,16 +73,21 @@ are a conflict even when both permit. An invalid registry or request denies
 everything. A field with no source provenance is denied.
 
 At most one revision of a decision identity can be `active`. A `supersedes`
-link must point to an existing revision with status `superseded`. To revert to
-the terms of a superseded revision, record a new revision with those terms. Do
-not set an old revision back to `active`: the registry is then invalid and
+link must point to an existing revision with status `superseded`. When the
+registry holds several revisions of one decision, each later one must link to
+the revision before it, so only the latest can be `active`. To revert to the
+terms of a superseded revision, record a new revision with those terms. The
+revision before it then gets the status `superseded`, even if it was withdrawn.
+Do not set an old revision back to `active`: the registry is then invalid and
 denies everything.
 
 Identifiers, field paths and timestamps in the registry must match their
-patterns exactly; a trailing newline is not accepted. In a request, a source ID,
-material ID or field path with a control character or leading or trailing
-whitespace is denied with `request_text_invalid`. The request time must use the
-strict form `YYYY-MM-DDTHH:MM:SSZ`.
+patterns exactly; a trailing newline is not accepted. A terms or authority
+reference must be an HTTPS URL with a host name and no credentials. Characters
+that a URL does not allow, such as spaces, must be percent-encoded. In a
+request, a source ID, material ID or field path with a control character or
+leading or trailing whitespace is denied with `request_text_invalid`. The
+request time must use the strict form `YYYY-MM-DDTHH:MM:SSZ`.
 
 A conditional grant is denied for now. Conditions need an enforcement point,
 which is CP-03.02 (retrieval and retention) and CP-03.03 (publication
@@ -112,9 +119,10 @@ exclusion.
 
 ## Identifier metadata is not a general grant
 
-The fixture permits display of fictional identity fields only. Tests show that
-this does not authorize card images, file links or endpoint pricing for any
-operation.
+The fixture permits display of the fictional identity fields `identity.name` and
+`identity.vendor` and, in a separate decision, of `spec.memory_gib`. Tests show
+that neither grant authorizes card images, file links or endpoint pricing for
+any operation.
 
 ## Limits
 
