@@ -7,7 +7,7 @@ parsed page into candidate items and proposes the next page. The runtime:
 * asks the injected rights check for a ``retrieve`` permit before every request,
   including redirects and later pages, and denies when no check is given;
 * gives the transport only the credentials that the scope declares;
-* enforces request, page, byte, redirect and observation limits;
+* enforces request, page, byte, redirect, item and observation limits;
 * parses bytes with the bounded untrusted-JSON parser;
 * emits only frozen ``CandidateObservation`` objects in state ``candidate``.
 
@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 import hashlib
+from itertools import islice
 import json
 import re
 from types import MappingProxyType
@@ -32,18 +33,35 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
 from urllib.parse import unquote, unquote_plus, urlsplit
 
 from src.connectors.manifest import load_manifest
-from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
+from src.security.input_controls import (
+    MAX_DECIMAL_DIGITS, MAX_DECIMAL_EXPONENT, MAX_INTEGER_DIGITS, UnsafeJSONError,
+    parse_untrusted_json,
+)
 
 CANDIDATE_STATE = "candidate"
 RETRIEVE = "retrieve"
 MAX_VALUE_TEXT = 10_000
+MAX_REJECTED_ITEMS = 100_000  # parser items a run may handle beyond its observation quota
 _ITEM_KEYS = frozenset({"subject", "field_path", "value"})
 _SUBJECT = re.compile(r"urn:pya:[a-z0-9][a-z0-9:._-]{0,199}")
-_REASON = re.compile(r"[A-Za-z0-9_:\[\].-]{1,120}")
+# The reason codes and the decision id format of the CP-03.01 evaluator (PR #135).
+_REASON = re.compile(r"(?:field\[[0-9]{1,6}\]:)?(?:" + "|".join((
+    "basis_cannot_clear", "conditions_not_enforceable", "conflicting_decisions",
+    "duplicate_field_path", "duplicate_source", "expired", "field_excluded",
+    "input_not_plain_json", "no_active_decision", "no_decision", "no_fields_requested",
+    "no_source_provenance", "not_yet_effective", "operation_conditional", "operation_deny",
+    "operation_revoked", "operation_unknown", "production_not_supported",
+    "registry_invalid", "request_shape_invalid", "request_text_invalid",
+    "request_time_invalid", "source_excluded_built_in", "source_excluded_standing",
+    "synthetic_decision_in_production", "synthetic_registry_in_production",
+    "wrong_product")) + ")")
+_DECISION_ID = re.compile(r"urn:pya:[a-z0-9][a-z0-9:._-]{1,191}")
 _RUN_ID = re.compile(r"urn:pya:synthetic:run:[a-z0-9][a-z0-9:._-]{0,199}")
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _PATH_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
 _QUERY_CHARS = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*")
+_UNSAFE_TEXT = re.compile(r"[\x00\ud800-\udfff]")  # NUL, or not encodable as UTF-8
+_PLAIN_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 REDACTED = "[redacted]"
 _UNQUOTE_ROUNDS = 4  # bounded: deeper nesting is refused as a possible secret
 
@@ -189,7 +207,9 @@ class _Run:
         self.run_id = run_id
         self.quotas = manifest["quotas"]
         self.secrets = tuple(sorted({v for v in credentials.values() if v}, key=len, reverse=True))
+        self.secret_numbers = {Decimal(v) for v in self.secrets if _PLAIN_NUMBER.fullmatch(v)}
         self.requests = 0
+        self.items = 0
         self.observations = []
         self.receipts = []
         self.failures = []
@@ -232,6 +252,13 @@ class _Run:
                 return True
         return any(secret in form for form in forms for secret in self.secrets)
 
+    def _value_has_secret(self, value):
+        """The same check for text or an exact number. A number may also equal a secret."""
+        if type(value) is str:
+            return self._has_secret(value)
+        number = Decimal(value)
+        return self._has_secret(format(number, "f")) or number in self.secret_numbers
+
     def _match_destination(self, scope, url):
         """Return the allowlisted destination that matches url, or None."""
         if type(url) is not str or len(url) > 2048:
@@ -250,11 +277,11 @@ class _Run:
         decoded_segments = []
         for segment in parts.path.split("/"):
             decoded = unquote(segment)
-            # Refuse a dot segment also when it hides behind a ``;`` path
-            # parameter: some origins strip ``;`` parameters before resolving
-            # ``.``/``..`` (the Tomcat ``..;/`` class), so ``..;/admin`` would
-            # otherwise match the narrower prefix while reaching a broader one.
-            if (decoded.split(";", 1)[0] in (".", "..")
+            # Refuse ``;`` path parameters: some origins strip them before they
+            # resolve the path, so ``public;x`` or ``..;`` (the Tomcat ``..;/``
+            # class) would be matched here to another destination, with its
+            # credentials, than the one the origin serves.
+            if (decoded in (".", "..") or ";" in decoded
                     or "/" in decoded or "\\" in decoded):
                 return None
             decoded_segments.append(decoded)
@@ -291,26 +318,34 @@ class _Run:
             verdict = self.rights_check(copy.deepcopy(request))
             allowed = getattr(verdict, "allowed", None)
             reasons = tuple(r for r in tuple(getattr(verdict, "reasons", ()) or ())
-                            if type(r) is str and _REASON.fullmatch(r))
+                            if type(r) is str and _REASON.fullmatch(r)
+                            and not self._has_secret(r))
             refs = json.loads(json.dumps(list(getattr(verdict, "decision_refs", ()) or ()),
                                          allow_nan=False))
         except Exception:
             raise _Stop(Failure("rights_check_error", scope["scope_id"])) from None
         if allowed is not True:
             raise _Stop(Failure("rights_denied", scope["scope_id"], reasons=reasons))
-        if not refs or any(type(ref) is not list or not ref
-                           or any(type(p) not in (str, int) or type(p) is bool for p in ref)
-                           for ref in refs):
+        if not refs or not all(self._valid_ref(ref) for ref in refs):
             raise _Stop(Failure("rights_permit_without_decision_ref", scope["scope_id"]))
         return tuple(tuple(ref) for ref in refs)
 
+    def _valid_ref(self, ref):
+        """True for [decision id, revision] without a credential value in it."""
+        return (type(ref) is list and len(ref) == 2
+                and type(ref[0]) is str and _DECISION_ID.fullmatch(ref[0]) is not None
+                and type(ref[1]) is int and ref[1] >= 1
+                and not any(self._value_has_secret(part) for part in ref))
+
     def _receipt(self, scope, url, requested_at, outcome, status, body, refs):
         sequence = len(self.receipts)
+        # A body over the byte limit is not hashed: only its length is recorded.
+        hashed = body is not None and len(body) <= self.quotas["max_response_bytes"]
         receipt = RequestReceipt(
             receipt_id="urn:pya:synthetic:receipt:" + _digest(self.run_id, str(sequence)),
             run_id=self.run_id, sequence=sequence, scope_id=scope["scope_id"],
             url=self._redact(url), requested_at=requested_at, outcome=outcome, status=status,
-            content_sha256=hashlib.sha256(body).hexdigest() if body is not None else None,
+            content_sha256=hashlib.sha256(body).hexdigest() if hashed else None,
             byte_length=len(body) if body is not None else 0, rights_decision_refs=refs,
             connector_id=self.manifest["connector_id"],
             connector_version=self.manifest["connector_version"],
@@ -319,13 +354,19 @@ class _Run:
         return receipt
 
     # -- stages ----------------------------------------------------------
-    def fetch(self, scope, url):
-        """Fetch one page, following redirects only inside the allowlist."""
+    def fetch(self, scope, url, completed):
+        """Fetch one page, following redirects only inside the allowlist.
+
+        Return its receipt, body and final URL. A URL in completed, also as a
+        redirect target, is not requested again.
+        """
         sid = scope["scope_id"]
         for _hop in range(self.quotas["max_redirects"] + 1):
             dest = self._match_destination(scope, url)
             if dest is None:
                 raise _Stop(Failure("destination_not_allowlisted", sid))
+            if url in completed:
+                raise _Stop(Failure("pagination_loop", sid))
             # Only the credentials the manifest ties to this destination, per hop.
             allowed_creds = MappingProxyType(
                 {key: self.credentials[key] for key in dest.get("credential_ids", ())
@@ -349,7 +390,8 @@ class _Run:
                 self._receipt(scope, url, requested_at, "transport_error", None, None, refs)
                 raise _Stop(Failure("transport_response_invalid", sid))
             if len(response.body) > self.quotas["max_response_bytes"]:
-                self._receipt(scope, url, requested_at, "too_large", response.status, None, refs)
+                self._receipt(scope, url, requested_at, "too_large", response.status,
+                              response.body, refs)
                 raise _Stop(Failure("response_too_large", sid))
             if response.status in (301, 302, 303, 307, 308):
                 self._receipt(scope, url, requested_at, "redirect", response.status,
@@ -361,7 +403,7 @@ class _Run:
                               response.body, refs)
                 raise _Stop(Failure("http_status_not_ok", sid))
             receipt = self._receipt(scope, url, requested_at, "fetched", 200, response.body, refs)
-            return receipt, response.body
+            return receipt, response.body, url
         raise _Stop(Failure("too_many_redirects", sid))
 
     def parse(self, scope, view, receipt, body):
@@ -370,29 +412,53 @@ class _Run:
             page = parse_untrusted_json(body, max_bytes=self.quotas["max_response_bytes"])
         except UnsafeJSONError:
             raise _Stop(Failure("malformed_content", sid)) from None
+        # Rejected items count too: each one leaves a failure behind.
+        limit = self.quotas["max_observations_per_run"] + MAX_REJECTED_ITEMS
         try:
-            items = list(self.adapter.parse(copy.deepcopy(page), view))
+            items = list(islice(self.adapter.parse(copy.deepcopy(page), view),
+                                limit - self.items + 1))
         except Exception:
             raise _Stop(Failure("adapter_parse_error", sid)) from None
         for index, item in enumerate(items):
+            self.items += 1
+            if self.items > limit:
+                raise _Stop(Failure("item_limit_exceeded", sid), whole_run=True)
             self.emit(scope, receipt, index, item)
         return page
 
     def _valid_value(self, value):
-        if type(value) is bool or type(value) is int:
+        """Hold adapter output to the limits the bounded parser sets for source data."""
+        if type(value) is bool:
             return True
-        if type(value) is Decimal:
-            return value.is_finite()
+        if type(value) is int:
+            return abs(value) < 10 ** MAX_INTEGER_DIGITS
+        if type(value) is Decimal and value.is_finite():
+            _sign, digits, exponent = value.as_tuple()
+            return len(digits) <= MAX_DECIMAL_DIGITS and abs(exponent) <= MAX_DECIMAL_EXPONENT
         if type(value) is str:
-            return 0 < len(value) <= MAX_VALUE_TEXT and "\x00" not in value
+            return 0 < len(value) <= MAX_VALUE_TEXT and _UNSAFE_TEXT.search(value) is None
         return False
+
+    def _read_item(self, item):
+        """Return (subject, field path, value), or None for any other shape.
+
+        The mapping can be adapter code, so reading it may raise or never end.
+        """
+        try:
+            if (isinstance(item, Mapping)
+                    and set(islice(item.keys(), len(_ITEM_KEYS) + 1)) == _ITEM_KEYS):
+                return item["subject"], item["field_path"], item["value"]
+        except Exception:
+            pass
+        return None
 
     def emit(self, scope, receipt, index, item):
         sid = scope["scope_id"]
-        if not isinstance(item, Mapping) or set(item.keys()) != _ITEM_KEYS:
+        fields = self._read_item(item)
+        if fields is None:
             self.failures.append(Failure("observation_shape_invalid", sid, index))
             return
-        subject, path, value = item["subject"], item["field_path"], item["value"]
+        subject, path, value = fields
         if type(subject) is not str or _SUBJECT.fullmatch(subject) is None:
             self.failures.append(Failure("observation_subject_invalid", sid, index))
             return
@@ -402,7 +468,7 @@ class _Run:
         if not self._valid_value(value):
             self.failures.append(Failure("observation_value_invalid", sid, index))
             return
-        if self._has_secret(subject) or (type(value) is str and self._has_secret(value)):
+        if self._has_secret(subject) or self._value_has_secret(value):
             self.failures.append(Failure("observation_contains_credential", sid, index))
             return
         if len(self.observations) >= self.quotas["max_observations_per_run"]:
@@ -422,7 +488,9 @@ class _Run:
         sid = scope["scope_id"]
         view = ScopeView(sid, scope["source_id"], scope["material_id"], tuple(scope["field_paths"]))
         try:
-            starts = list(self.adapter.discover(view))
+            # One URL over the page quota is enough to trip it below.
+            starts = list(islice(self.adapter.discover(view),
+                                 self.quotas["max_pages_per_scope"] + 1))
         except Exception:
             raise _Stop(Failure("adapter_discover_error", sid)) from None
         if not starts:
@@ -431,23 +499,21 @@ class _Run:
             raise _Stop(Failure("destination_not_allowlisted", sid))
         paginate = "paginate" in self.manifest["capabilities"]
         pages = 0
-        seen = set()
+        completed = set()  # requested and final URL of each fetched page
         for url in starts:
             while url is not None:
                 if pages >= self.quotas["max_pages_per_scope"]:
                     raise _Stop(Failure("page_quota_exceeded", sid))
                 if type(url) is not str:
                     raise _Stop(Failure("destination_not_allowlisted", sid))
-                if url in seen:
-                    raise _Stop(Failure("pagination_loop", sid))
-                seen.add(url)
                 pages += 1
-                receipt, body = self.fetch(scope, url)
+                receipt, body, final_url = self.fetch(scope, url, completed)
+                completed.update((url, final_url))
                 page = self.parse(scope, view, receipt, body)
                 if not paginate:
                     break
                 try:
-                    url = self.adapter.next_page(copy.deepcopy(page), url, view)
+                    url = self.adapter.next_page(copy.deepcopy(page), final_url, view)
                 except Exception:
                     raise _Stop(Failure("adapter_next_page_error", sid)) from None
 
