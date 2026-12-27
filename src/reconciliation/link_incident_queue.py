@@ -248,7 +248,20 @@ class LinkIncidentQueue:
         stale_ignored = existing_incident is not None and checked_at < existing_incident["latest_checked_at"]
 
         if stale_ignored:
-            queue_entry = copy.deepcopy(self._decision_queue.get(queue_entry_id))
+            if clean_receipt["change_review_required"]:
+                existing_incident["change_review_required"] = True
+                existing_incident["status"] = "review_needed"
+                existing_incident["recovered_at"] = None
+                existing_incident["affected_records"] = self._merge_records(
+                    existing_incident["affected_records"], validated_refs
+                )
+                if obs_id not in existing_incident["observation_ids"]:
+                    existing_incident["observation_ids"].append(obs_id)
+                queue_entry = self._upsert_queue_entry(
+                    existing_incident, status="open_review", reason="content_changed_review_required"
+                )
+            else:
+                queue_entry = copy.deepcopy(self._decision_queue.get(queue_entry_id))
         elif result in _SUCCESS_RESULTS:
             self._last_success_by_source[source_id] = checked_at
             review_pending = clean_receipt["change_review_required"] or (
@@ -274,6 +287,7 @@ class LinkIncidentQueue:
                     "recovered_at": None,
                     "latest_result": result,
                     "latest_reason": reason,
+                    "latest_retry_eligible": clean_receipt["retry_eligible"],
                     "change_review_required": True,
                     "affected_records": [],
                     "observation_ids": [],
@@ -285,6 +299,7 @@ class LinkIncidentQueue:
                 incident["recovered_at"] = None
                 incident["latest_result"] = result
                 incident["latest_reason"] = reason
+                incident["latest_retry_eligible"] = clean_receipt["retry_eligible"]
                 incident["change_review_required"] = True
                 incident["affected_records"] = self._merge_records(incident["affected_records"], validated_refs)
                 if obs_id not in incident["observation_ids"]:
@@ -301,6 +316,7 @@ class LinkIncidentQueue:
                 existing_incident["recovered_at"] = checked_at
                 existing_incident["latest_result"] = result
                 existing_incident["latest_reason"] = reason
+                existing_incident["latest_retry_eligible"] = clean_receipt["retry_eligible"]
                 existing_incident["change_review_required"] = False
                 existing_incident["affected_records"] = self._merge_records(
                     existing_incident["affected_records"], validated_refs
@@ -333,6 +349,7 @@ class LinkIncidentQueue:
                     "recovered_at": None,
                     "latest_result": result,
                     "latest_reason": reason,
+                    "latest_retry_eligible": clean_receipt["retry_eligible"],
                     "change_review_required": clean_receipt["change_review_required"],
                     "affected_records": [],
                     "observation_ids": [],
@@ -349,6 +366,7 @@ class LinkIncidentQueue:
             incident["latest_checked_at"] = checked_at
             incident["latest_result"] = result
             incident["latest_reason"] = reason
+            incident["latest_retry_eligible"] = clean_receipt["retry_eligible"]
             incident["change_review_required"] = incident["change_review_required"] or clean_receipt["change_review_required"]
             incident["affected_records"] = self._merge_records(incident["affected_records"], validated_refs)
             if obs_id not in incident["observation_ids"]:
@@ -401,16 +419,15 @@ class LinkIncidentQueue:
             queue_entry = self._upsert_queue_entry(
                 incident, status="resolved_recovered", reason="change_review_approved"
             )
-        elif incident["consecutive_failures"] >= incident["threshold"]:
+        elif not incident.get("latest_retry_eligible", True) or incident["consecutive_failures"] >= incident["threshold"]:
             incident["status"] = "review_needed"
             queue_entry = self._upsert_queue_entry(
                 incident, status="open_review", reason=incident["latest_reason"]
             )
         else:
             incident["status"] = "retrying"
-            queue_entry = self._upsert_queue_entry(
-                incident, status="open_review", reason=incident["latest_reason"]
-            )
+            self._decision_queue.pop(incident["queue_entry_id"], None)
+            queue_entry = None
 
         return {
             "schema_version": SCHEMA_VERSION,

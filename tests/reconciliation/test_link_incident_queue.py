@@ -232,6 +232,100 @@ class LinkIncidentQueueTests(unittest.TestCase):
         self.assertIs(replay_stale["replayed"], True)
         self.assertIs(replay_stale["stale_ignored"], True)
 
+    def test_resolve_change_review_preserves_review_needed_for_non_retryable_failure(self):
+        q = LinkIncidentQueue({"default_failure_threshold": 3})
+        refs = [_ref(REC_1)]
+
+        changed = _probe(
+            "urn:pya:synthetic:obs-1",
+            "2026-12-16T00:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"status": 200, "sha256": SHA_2}]},
+            expected_sha256=SHA_1,
+        )
+        q.ingest_observation(SRC_A, changed, refs)
+
+        denied = _probe(
+            "urn:pya:synthetic:obs-2",
+            "2026-12-16T01:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"status": 403}]},
+        )
+        q.ingest_observation(SRC_A, denied, refs)
+
+        resolved = q.resolve_change_review(SRC_A, reviewed_at="2026-12-16T02:00:00Z")
+        self.assertEqual(resolved["incident"]["status"], "review_needed")
+        self.assertIs(resolved["incident"]["change_review_required"], False)
+        self.assertEqual(resolved["incident"]["consecutive_failures"], 1)
+        self.assertEqual(resolved["queue_entry"]["status"], "open_review")
+        self.assertEqual(resolved["queue_entry"]["reason"], "access_denied")
+
+        summary = q.run_batch(
+            "urn:pya:synthetic:batch-denied",
+            [{"source_id": SRC_A, "eligible": False, "references": refs}],
+            probe_fn=lambda _: {},
+        )
+        self.assertEqual(summary["counts"]["review_needed"], 1)
+
+    def test_resolve_change_review_clears_queue_entry_for_retryable_failure_below_threshold(self):
+        q = LinkIncidentQueue({"default_failure_threshold": 3})
+        refs = [_ref(REC_1)]
+
+        changed = _probe(
+            "urn:pya:synthetic:obs-1",
+            "2026-12-16T00:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"status": 200, "sha256": SHA_2}]},
+            expected_sha256=SHA_1,
+        )
+        q.ingest_observation(SRC_A, changed, refs)
+
+        timeout = _probe(
+            "urn:pya:synthetic:obs-2",
+            "2026-12-16T01:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"timeout": True}, {"timeout": True}]},
+        )
+        q.ingest_observation(SRC_A, timeout, refs)
+
+        resolved = q.resolve_change_review(SRC_A, reviewed_at="2026-12-16T02:00:00Z")
+        self.assertEqual(resolved["incident"]["status"], "retrying")
+        self.assertIs(resolved["incident"]["change_review_required"], False)
+        self.assertIsNone(resolved["queue_entry"])
+        self.assertEqual(q.decision_queue(), [])
+
+    def test_late_content_change_observation_opens_review_without_overwriting_newer_state(self):
+        q = LinkIncidentQueue({"default_failure_threshold": 3})
+        refs = [_ref(REC_1)]
+
+        newer_timeout = _probe(
+            "urn:pya:synthetic:obs-jan5",
+            "2026-01-05T00:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"timeout": True}, {"timeout": True}]},
+        )
+        out_newer = q.ingest_observation(SRC_A, newer_timeout, refs)
+        self.assertEqual(out_newer["incident"]["status"], "retrying")
+        self.assertEqual(out_newer["incident"]["consecutive_failures"], 1)
+
+        older_change = _probe(
+            "urn:pya:synthetic:obs-jan2",
+            "2026-01-02T00:00:00Z",
+            URL_A,
+            {("HEAD", URL_A): [{"status": 200, "sha256": SHA_2}]},
+            expected_sha256=SHA_1,
+        )
+        out_late = q.ingest_observation(SRC_A, older_change, refs)
+        self.assertIs(out_late["stale_ignored"], True)
+        self.assertEqual(out_late["incident"]["status"], "review_needed")
+        self.assertIs(out_late["incident"]["change_review_required"], True)
+        self.assertEqual(out_late["incident"]["latest_checked_at"], "2026-01-05T00:00:00Z")
+        self.assertEqual(out_late["incident"]["consecutive_failures"], 1)
+        self.assertEqual(out_late["incident"]["latest_result"], "timeout")
+        self.assertIsNone(out_late["incident"]["recovered_at"])
+        self.assertEqual(out_late["queue_entry"]["status"], "open_review")
+        self.assertEqual(out_late["queue_entry"]["reason"], "content_changed_review_required")
+
     def test_batch_checkpoint_resume_preserves_prior_complete_summary(self):
         q = LinkIncidentQueue({"default_failure_threshold": 2})
         targets = [
