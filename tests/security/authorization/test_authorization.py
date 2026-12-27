@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import patch
 
 from src.security.authorization import (DEFAULT_POLICY, REDACTED, AuthorizationError,
                                         authorize, check_grant, check_policy, redact, rotate)
@@ -187,6 +188,134 @@ class AuthorizationTests(unittest.TestCase):
         self.assertNotIn("VAL5", redact('  [{"token": "VAL5"}]'))
         self.assertNotIn("VAL6", redact('{"body": "{\\"secret\\": \\"VAL6\\"}"}'))
         self.assertEqual(redact("{not json"), "{not json")
+
+    def test_redaction_url_userinfo(self):
+        cases = (
+            (
+                "GET https://svc_user:SUPER_SECRET_PASS@api.example.invalid/v1/items failed",
+                f"GET https://{REDACTED}@api.example.invalid/v1/items failed",
+                ("svc_user", "SUPER_SECRET_PASS"),
+            ),
+            (
+                "https://token_only_99@api.example.invalid/v1/items",
+                f"https://{REDACTED}@api.example.invalid/v1/items",
+                ("token_only_99",),
+            ),
+            (
+                "redis://:cache_secret_1@cache.example.invalid:6379/0",
+                f"redis://{REDACTED}@cache.example.invalid:6379/0",
+                ("cache_secret_1",),
+            ),
+            (
+                "https://user%40corp:p%40ss%3Aword%2F1@api.example.invalid/v1/items",
+                f"https://{REDACTED}@api.example.invalid/v1/items",
+                ("user%40corp", "p%40ss%3Aword%2F1"),
+            ),
+            (
+                "https://svc_user:p@ssword@api.example.invalid/v1/items",
+                f"https://{REDACTED}@api.example.invalid/v1/items",
+                ("svc_user", "ssword"),
+            ),
+            (
+                "postgresql+psycopg://db_user:DB_PASS_1@db.example.invalid:5432/app",
+                f"postgresql+psycopg://{REDACTED}@db.example.invalid:5432/app",
+                ("db_user", "DB_PASS_1"),
+            ),
+            (
+                "https://token:SECRET_VAL@api.example.invalid/v1",
+                f"https://{REDACTED}@api.example.invalid/v1",
+                ("SECRET_VAL",),
+            ),
+            (
+                "https://u1:p1@api.example.invalid/@handle",
+                f"https://{REDACTED}@api.example.invalid/@handle",
+                ("u1", "p1"),
+            ),
+            (
+                "https://u1:p1@api.example.invalid/path?user=a@b",
+                f"https://{REDACTED}@api.example.invalid/path?user=a@b",
+                ("u1", "p1"),
+            ),
+            (
+                "https://u1:PASS1@api.example.invalid/v1?password=PASS2&page=1",
+                f"https://{REDACTED}@api.example.invalid/v1?password={REDACTED}&page=1",
+                ("PASS1", "PASS2"),
+            ),
+        )
+        for raw, expected, secrets in cases:
+            with self.subTest(raw=raw):
+                out = redact(raw)
+                self.assertEqual(out, expected)
+                for secret in secrets:
+                    self.assertNotIn(secret, out)
+                self.assertEqual(redact(out), expected)
+
+        embedded = redact('{"url": "https://svc_user:SUPER_SECRET_PASS@api.example.invalid/v1/items"}')
+        self.assertNotIn("SUPER_SECRET_PASS", embedded)
+        self.assertEqual(json.loads(embedded)["url"], f"https://{REDACTED}@api.example.invalid/v1/items")
+
+    def test_redaction_url_userinfo_safe_controls(self):
+        controls = (
+            "user@example.com",
+            "mailto:user@example.com",
+            "https://example.invalid/@handle",
+            "https://example.invalid/@handle/posts",
+            "https://example.invalid/path?user=a@b",
+            "https://example.invalid?user=a@b",
+            "https://example.invalid#user@section",
+            "see https://example.invalid/docs or contact user@example.com",
+            "{'url': 'https://example.invalid', 'email': 'user@example.com'}",
+            "<https://example.invalid><user@example.com>",
+        )
+        for text in controls:
+            with self.subTest(text=text):
+                self.assertEqual(redact(text), text)
+
+    def test_redaction_deep_json_string_fails_closed_without_context_leak(self):
+        deep_array = "[" * 20000 + "]" * 20000
+        deep_object = '{"a":' * 20000 + '"PRIVATE_SENTINEL"' + "}" * 20000
+        for payload in (
+            deep_array,
+            deep_object,
+            {"payload": deep_array},
+            "[" * 17 + "]" * 17,
+        ):
+            with self.subTest(payload_type=type(payload).__name__):
+                with self.assertRaises(AuthorizationError) as ctx:
+                    redact(payload)
+                self.assertEqual(str(ctx.exception), "telemetry too deep")
+                self.assertIsNone(ctx.exception.__cause__)
+                self.assertIsNone(ctx.exception.__context__)
+                self.assertNotIn("PRIVATE_SENTINEL", str(ctx.exception))
+
+        # Exact max depth still succeeds, and brackets inside JSON strings are ignored.
+        at_limit = "[" * 16 + "]" * 16
+        self.assertEqual(redact(at_limit), at_limit)
+        quoted_brackets = '{"note": "' + "[" * 100 + '", "token": "SECRET_9"}'
+        redacted_quoted = redact(quoted_brackets)
+        self.assertNotIn("SECRET_9", redacted_quoted)
+        self.assertEqual(json.loads(redacted_quoted)["note"], "[" * 100)
+
+        # Unclosed deep brackets are not valid JSON and must not crash json.loads.
+        unclosed = "[" * 20000 + " https://u:SECRET_7@api.example.invalid/v1"
+        redacted_unclosed = redact(unclosed)
+        self.assertNotIn("SECRET_7", redacted_unclosed)
+        self.assertIn(f"https://{REDACTED}@api.example.invalid/v1", redacted_unclosed)
+
+        # Balanced non-JSON brackets do not trigger the nesting guard and still redact URLs.
+        non_json = "[tag] " * 30 + "https://u:SECRET_8@api.example.invalid/v1"
+        redacted_non_json = redact(non_json)
+        self.assertNotIn("SECRET_8", redacted_non_json)
+        self.assertIn(f"https://{REDACTED}@api.example.invalid/v1", redacted_non_json)
+
+        # Even if json.loads itself raises RecursionError, it fails closed with clean context.
+        with patch("src.security.authorization.json.loads", side_effect=RecursionError("PRIVATE_SENTINEL")):
+            with self.assertRaises(AuthorizationError) as ctx:
+                redact('{"ok": 1}')
+        self.assertEqual(str(ctx.exception), "telemetry too deep")
+        self.assertIsNone(ctx.exception.__cause__)
+        self.assertIsNone(ctx.exception.__context__)
+        self.assertNotIn("PRIVATE_SENTINEL", str(ctx.exception))
 
 
 if __name__ == "__main__":
