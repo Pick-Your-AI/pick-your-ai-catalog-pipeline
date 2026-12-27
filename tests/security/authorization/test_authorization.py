@@ -300,7 +300,7 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_redaction_long_hostile_text_stays_linear(self):
         # No timer, so this cannot be flaky: a pattern that rescans the text needs many minutes per input.
-        for unit in ("a+", "a://b:"):
+        for unit in ("a+", "a://b:", "token"):
             text = unit * (1_000_000 // len(unit))
             with self.subTest(unit=unit):
                 out = redact(text + " https://a.invalid/?next=https://b.invalid/?sig=VAL7 token=VAL8")

@@ -133,10 +133,11 @@ _RAW_PASSWORD_URL = re.compile(
     r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)[^\s/?#'\"<>`@:\[]*:"
     r"(?![0-9]{1,5}\b|[\s/\\?#'\"<>`])[^\r\n@]{1,256}@(?:\S*@)?")
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
-# "Name: value" where the name contains a sensitive word; the rest of the line is masked.
-_HEADER_LINE = re.compile(r"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*" + _SENSITIVE + r"[A-Za-z0-9_-]*[ \t]*:)[^\r\n]*")
+# "Name: value" where the name contains a sensitive word; the rest of the line is masked. The lookahead finds the
+# word once. Trying every place it occurs in a long name took quadratic time.
+_HEADER_LINE = re.compile(r"(?i)(?<![A-Za-z0-9_-])((?=[A-Za-z0-9_-]*" + _SENSITIVE + r")[A-Za-z0-9_-]+[ \t]*:)[^\r\n]*")
 # "name=value" (query string or form body, scheme optional) where the name contains a sensitive word.
-_PARAM = re.compile(r"(?i)(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*" + _SENSITIVE + r"[A-Za-z0-9_.-]*=)[^&;\s\"'#]*")
+_PARAM = re.compile(r"(?i)(?<![A-Za-z0-9_.-])((?=[A-Za-z0-9_.-]*" + _SENSITIVE + r")[A-Za-z0-9_.-]+=)[^&;\s\"'#]*")
 REDACTED = "[redacted]"
 
 
