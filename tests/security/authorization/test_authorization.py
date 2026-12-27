@@ -264,6 +264,10 @@ class AuthorizationTests(unittest.TestCase):
              f"http://{REDACTED}@proxy.example.invalid:8080"),
             ("connect https://user:PASS/WORD@api.example.invalid failed, mail ops@example.invalid",
              f"connect https://{REDACTED}@api.example.invalid failed, mail ops@example.invalid"),
+            # The value of a sensitive name stays masked when it contains an "@" itself.
+            ("http://proxy:corp failed, password: PASS@WORD", f"http://proxy:corp failed, password: {REDACTED}"),
+            ("https://user:PASS/WORD@api.example.invalid/?password=PASS@WORD",
+             f"https://{REDACTED}@api.example.invalid/?password={REDACTED}"),
         ]
         for raw, expected in cases:
             with self.subTest(raw=raw):

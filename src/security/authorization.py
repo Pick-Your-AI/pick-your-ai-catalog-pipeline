@@ -154,10 +154,11 @@ def _redact_text(value: str, depth: int) -> str:
             return json.dumps(redact(parsed, depth + 1))
     value = _SIGNED_URL.sub(REDACTED, value)
     value = _USERINFO_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
-    value = _RAW_PASSWORD_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
     value = _HEADER_LINE.sub(lambda m: m.group(1) + " " + REDACTED, value)
     value = _PARAM.sub(lambda m: m.group(1) + REDACTED, value)
-    return _BEARER.sub(REDACTED, value)
+    value = _BEARER.sub(REDACTED, value)
+    # Last, because this match can span other text. Earlier, it could swallow a name and leave part of its value visible.
+    return _RAW_PASSWORD_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
 
 
 def redact(value: object, _depth: int = 0) -> object:
