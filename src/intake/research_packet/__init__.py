@@ -90,7 +90,9 @@ def receive(raw: bytes, seen: MutableMapping[str, str]) -> dict[str, Any]:
         paths = [f["path"] for f in packet["source"]["files"]]
         if not all(_safe_path(p) for p in paths):
             errors.append("unsafe_path")
-        if len(set(paths)) != len(paths):
+        # Windows and macOS ignore case, and a file cannot share its path with a folder.
+        names = [p.lower() for p in paths]
+        if len(set(names)) != len(names) or any(a.startswith(b + "/") for a in names for b in names):
             errors.append("duplicate_path")
         if sum(f["size_bytes"] for f in packet["source"]["files"]) > 4_194_304:
             errors.append("oversized_archive")

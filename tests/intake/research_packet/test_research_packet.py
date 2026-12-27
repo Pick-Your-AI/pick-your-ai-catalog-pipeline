@@ -137,6 +137,24 @@ class IntakeTests(unittest.TestCase):
             r = receive(raw(p), {})
             self.assertEqual(r["status"], "rejected", bad)
 
+    def test_paths_that_cannot_exist_together_are_rejected(self):
+        def submit(names, seen):
+            p = packet()
+            p["source"]["files"] = [{"path": n, "sha256": "c" * 64, "size_bytes": 1} for n in names]
+            return receive(raw(p), seen)
+
+        for names in (("a.json", "a.json"), ("A.json", "a.json"), ("Docs/a.json", "docs/a.json"),
+                      ("docs/spec", "docs/spec/a.json"), ("docs/spec/a.json", "docs/spec"),
+                      ("Docs/Spec", "docs/spec/a.json")):
+            with self.subTest(names=names):
+                seen = {}
+                r = submit(names, seen)
+                self.assertEqual((r["status"], r["errors"]), ("rejected", ["duplicate_path"]))
+                self.assertEqual(seen, {})
+        # Similar names that can all be written to one folder stay accepted.
+        similar = ("docs/spec", "docs/spec.json", "docs/spec-2/a.json", "Docs/a.json", "spec")
+        self.assertEqual(submit(similar, {})["status"], "queued_for_review")
+
     def test_size_schema_and_json_limits(self):
         p = packet()
         p["source"]["files"] = [{"path": f"f{i}.json", "sha256": "c" * 64, "size_bytes": 1048576} for i in range(5)]
