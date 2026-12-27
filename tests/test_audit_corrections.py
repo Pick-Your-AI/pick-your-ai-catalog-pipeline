@@ -1,6 +1,7 @@
 """Synthetic correction-history tests; no real actor, review or release."""
 from dataclasses import replace
 import hashlib
+import json
 import unittest
 
 from src.audit import chain
@@ -75,6 +76,29 @@ class StageTests(unittest.TestCase):
         with self.assertRaises(CorrectionError):
             log.add(event(2, "accepted", actor="r", role="reviewer"))
 
+    def test_acceptance_uses_the_attempt_that_starts_last(self):
+        january = event(1, actor="r", start="2026-01-01T00:00:00Z")
+        march = event(2, actor="a", start="2026-03-01T00:00:00Z")
+        for first, second in ((january, march), (march, january)):
+            with self.subTest(first=first["event_id"]):
+                log = Log().add(first).add(second)
+                with self.assertRaisesRegex(CorrectionError, "cannot start before"):
+                    log.add(event(3, "accepted", actor="b", role="reviewer",
+                                  start="2026-02-01T00:00:00Z"))
+                with self.assertRaisesRegex(CorrectionError, "cannot reuse the actor"):
+                    log.add(event(3, "accepted", actor="a", role="reviewer",
+                                  start="2026-04-01T00:00:00Z"))
+                # The January actor did not make the March attempt and may accept it.
+                log.add(event(3, "accepted", actor="r", role="reviewer",
+                              start="2026-04-01T00:00:00Z"))
+
+    def test_attempts_with_the_same_start_use_the_one_recorded_last(self):
+        log = Log().add(event(1, actor="a")).add(event(2, actor="b"))
+        log.add(event(3, actor="a", data=V2), data=V2)  # other bytes, so no match for V1
+        with self.assertRaisesRegex(CorrectionError, "cannot reuse the actor"):
+            log.add(event(4, "accepted", actor="b", role="reviewer"))
+        log.add(event(4, "accepted", actor="a", role="reviewer"))
+
     def test_hash_and_identity_checks(self):
         log = Log().add(event(1))
         with self.assertRaises(CorrectionError):
@@ -127,6 +151,7 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(rows[0]["object_sha256"], sha(V1))
         self.assertEqual(rows[0]["effective_until"], "2026-02-01T00:00:00Z")
         self.assertEqual(rows[0]["superseded_by"], "urn:pya:synthetic:event:2")
+        self.assertEqual(rows[0]["reason"], "wrong unit")
         self.assertEqual(rows[0]["supersession_reason"], "unit corrected")
         self.assertIsNone(rows[1]["superseded_by"])
         # The original bytes are still in the chain.
@@ -219,6 +244,54 @@ class CorrectionTests(unittest.TestCase):
         log.add(event(3, "attempted", kind="correction", actor="a", data=V2,
                       start="2026-01-05T00:00:00Z", reason="fix"), data=V2)
 
+    def correct(self, log, n, stage, data, month, kind="correction", **extra):
+        if stage == "accepted":
+            extra = {"actor": "r", "role": "reviewer", **extra}
+        log.add(event(n, stage, kind=kind, data=data, reason="fix",
+                      start=f"2026-{month:02}-01T00:00:00Z", **extra), data=data)
+
+    def test_replaced_correction_cannot_be_advanced(self):
+        log, v3 = self.failed_log(), b'{"value":"1.40"}'
+        self.correct(log, 2, "planned", V2, 2, supersedes=log.ref(1))
+        self.correct(log, 3, "attempted", V2, 3)
+        self.correct(log, 4, "accepted", V2, 4)
+        self.correct(log, 5, "attempted", v3, 5, supersedes=log.ref(4))
+        # Plan 2 and attempt 3 are not superseded themselves, but their correction is replaced.
+        for stage in ("attempted", "accepted", "released"):
+            with self.subTest(stage=stage), self.assertRaisesRegex(CorrectionError, "advance a prior"):
+                self.correct(log, 6, stage, V2, 6)
+        with self.assertRaisesRegex(CorrectionError, "needs a prior"):
+            self.correct(log, 6, "accepted", V2, 6, supersedes=log.ref(5))
+        # Going back to V2 takes a new correction, and the old acceptance does not count for it.
+        self.correct(log, 6, "attempted", V2, 6, supersedes=log.ref(5))
+        with self.assertRaisesRegex(CorrectionError, "advance a prior"):
+            self.correct(log, 7, "released", V2, 7)
+        self.correct(log, 7, "accepted", V2, 7)
+        self.correct(log, 8, "released", V2, 8)
+        rows = history(log.entries, **log.args(), object_id=OBJ)
+        self.assertEqual([r["event_id"][-1] for r in rows], list("12345678"))
+        self.assertEqual([r["object_sha256"] for r in rows],
+                         [sha(data) for data in (V1, V2, V2, V2, v3, V2, V2, V2)])
+
+    def test_correction_stays_active_until_its_bytes_are_replaced(self):
+        log = self.failed_log()
+        self.correct(log, 2, "attempted", V2, 2, supersedes=log.ref(1))
+        # Another kind of event or a correction to another object does not replace it.
+        other = {"object_id": "urn:pya:synthetic:claim:other", "object_sha256": sha(V1)}
+        self.correct(log, 3, "attempted", V1, 3, kind="rights")
+        self.correct(log, 4, "attempted", V1, 3, kind="review", subject=other)
+        self.correct(log, 5, "attempted", V1, 3, outcome="failed", subject=other,
+                     supersedes=log.ref(4))
+        # Another outcome for the same bytes does not either.
+        self.correct(log, 6, "accepted", V2, 4, outcome="failed")
+        self.correct(log, 7, "accepted", V2, 5, supersedes=log.ref(6))
+        self.correct(log, 8, "accepted", V2, 6, outcome="withdrawn", supersedes=log.ref(7))
+        with self.assertRaisesRegex(CorrectionError, "advance a prior"):
+            self.correct(log, 9, "released", V2, 7)  # its only acceptance is withdrawn
+        self.correct(log, 9, "accepted", V2, 7)
+        self.correct(log, 10, "released", V2, 8)
+        self.assertEqual(len(log.entries), 10)
+
     def test_correction_on_completed_multistage_history_must_target_latest_event(self):
         log = self.failed_log()
         log.add(event(2, "attempted", kind="correction", actor="a", data=V2,
@@ -247,6 +320,18 @@ class CorrectionTests(unittest.TestCase):
         rows = history(log.entries, **log.args(), object_id=OBJ)
         self.assertEqual(rows[-2]["superseded_by"], "urn:pya:synthetic:event:6")
         self.assertIsNone(rows[-1]["superseded_by"])
+
+    def test_snapshot_with_an_untyped_event_is_refused(self):
+        # The chain itself accepts any JSON object as an event.
+        for untyped in (b'{"id":"urn:pya:synthetic:event:example","state":"attempted"}',
+                        json.dumps({**event(1), "synthetic": False}).encode()):
+            entries = chain.append((), chain_id=CHAIN, event=untyped, affected_objects={OBJ: V1},
+                                   expected_head=chain.empty_head(CHAIN), expected_count=0)
+            args = dict(chain_id=CHAIN, expected_head=entries[-1].digest, expected_count=1)
+            with self.subTest(untyped=untyped, call="history"), self.assertRaises(CorrectionError):
+                history(entries, **args, object_id=OBJ)
+            with self.subTest(untyped=untyped, call="record"), self.assertRaises(CorrectionError):
+                record(entries, **args, event=event(2), object_bytes=V1)
 
     def test_tampering_is_detected(self):
         log = self.failed_log()

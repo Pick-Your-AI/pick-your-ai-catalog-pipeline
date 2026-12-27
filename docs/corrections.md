@@ -7,7 +7,7 @@ Refs [CP-06.04, issue #31](https://github.com/Pick-Your-AI/pick-your-ai-catalog-
 ## What an event records
 
 - `kind`: review, rights, identity, publication or correction.
-- `stage`: planned, attempted, accepted or released. These are separate states. A later stage needs an earlier successful stage for the same object hash and kind. `accepted` must name the role `reviewer` and cannot reuse the actor of the attempt. `released` here means a synthetic release record only. A stage cannot take effect before the stage it advances from (`effective_from` at or after the prior stage).
+- `stage`: planned, attempted, accepted or released. These are separate states. A later stage needs an earlier successful stage for the same object hash and kind. `accepted` must name the role `reviewer` and cannot reuse the actor of the attempt. `released` here means a synthetic release record only. A stage cannot take effect before the stage it advances from (`effective_from` at or after the prior stage). If several earlier stages match, the one with the latest `effective_from` counts, and on a tie the one recorded last. The start check and the reviewer check both use that one event.
 - `outcome`: succeeded, failed or withdrawn. Failed and withdrawn events need a reason.
 - `actor`: a reference, a role, the claimed authority scope and `authenticated: false`. The label is not a login, a signature or an accepted authority.
 - `subject`: the object ID and the SHA-256 of the exact object bytes. The caller supplies the bytes. They must match the hash.
@@ -22,12 +22,15 @@ A correction is a new appended event. It cannot edit or delete an earlier one. T
 - An event can be superseded once. A later change supersedes the latest event.
 - A correction cannot start before the event it supersedes.
 - A correction must change the object hash or the outcome.
+- A correction to other bytes replaces the correction before it, even when the new one is only planned or has failed. No stage can advance from a replaced correction. Going back to its bytes needs a new correction with its own stages.
 
-`history()` returns every event for an object, including superseded ones and failed or withdrawn ones. A superseded event keeps its original object hash and outcome. Its effective interval ends where its successor starts. Its reason is shown.
+`history()` returns every event for an object, including superseded ones and failed or withdrawn ones. A superseded event keeps its original object hash and outcome. Its effective interval ends where its successor starts. Each row shows the event's own `reason` and, for a superseded event, the reason of its successor as `supersession_reason`. Only the event named in `supersedes` is marked as superseded. The earlier stages of a replaced correction stay in the result with their own dates.
+
+`record()` and `history()` need a typed snapshot: every event in it must match `schemas/audit-event.schema.json`. The chain accepts any JSON object as an event, so a snapshot like the example in [audit-chain.md](audit-chain.md) is refused with `CorrectionError`. This checks the shape of the retained events only. It does not apply the stage and correction rules to them again.
 
 ## Tests
 
-`tests/test_audit_corrections.py` covers stage order, self-acceptance, failed attempts, hash mismatch, duplicate IDs, schema rejection, correction rules, double supersession, withdrawal, and changed, removed, truncated or reordered chain entries.
+`tests/test_audit_corrections.py` covers stage order, the choice between several attempts, self-acceptance, failed attempts, hash mismatch, duplicate IDs, schema rejection, correction rules, replaced corrections, double supersession, withdrawal, untyped snapshots, and changed, removed, truncated or reordered chain entries.
 
 ## Not done (issue #31 stays open)
 
