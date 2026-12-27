@@ -221,6 +221,33 @@ class SupersessionTests(unittest.TestCase):
         decision(reg, "alpha-identity", 2)["status"] = "superseded"
         self.assertEqual(registry_errors(reg), [])
 
+    def test_later_revision_must_link_to_the_one_before_it(self):
+        # Without the link, revision 1 could be active again next to a withdrawn revision 2.
+        for first, second in (("active", "withdrawn"), ("active", "superseded"), ("superseded", "active")):
+            with self.subTest(first=first, second=second):
+                reg = registry()
+                decision(reg, "alpha-identity", 1)["status"] = first
+                decision(reg, "alpha-identity", 2)["status"] = second
+                decision(reg, "alpha-identity", 2).pop("supersedes")
+                self.assert_invalid(reg)
+
+    def test_restoring_earlier_terms_takes_a_new_revision(self):
+        reg = registry()
+        restored = deepcopy(decision(reg, "alpha-identity", 1))
+        restored.update(revision=3, status="active", supersedes={"id": restored["id"], "revision": 1})
+        decision(reg, "alpha-identity", 2)["status"] = "superseded"
+        reg["decisions"].insert(0, restored)
+        self.assert_invalid(reg)  # skips revision 2
+        restored["supersedes"]["revision"] = 2
+        self.assertEqual(registry_errors(reg), [])
+        verdict = evaluate(reg, request([field("identity.name", ALPHA)]))
+        self.assertEqual(verdict.decision_refs, ((restored["id"], 3),))
+
+    def test_revision_must_be_written_as_an_integer(self):
+        reg = registry()
+        decision(reg, "alpha-identity", 2)["revision"] = 2.0
+        self.assert_invalid(reg)
+
     def test_conditional_grant_is_denied_until_enforced(self):
         verdict = evaluate(registry(), request([field("spec.memory_gib", GAMMA)]))
         self.assertEqual(verdict.reasons, ("field[0]:operation_conditional",))
@@ -326,6 +353,26 @@ class ProductionBoundaryTests(unittest.TestCase):
             req["product_id"] = d["product_id"]
             self.assertEqual(evaluate(reg, req).reasons, ("field[0]:synthetic_decision_in_production",))
 
+    def test_production_is_denied_when_nothing_is_marked_synthetic(self):
+        reg = registry()
+        reg.update(synthetic=False, registry_id="urn:pya:registry:prod-forged")
+        d = decision(reg, "alpha-identity", 2)
+        d.update(synthetic=False, id="urn:pya:decision:forged", product_id="urn:pya:product:prod")
+        d["source"].update(source_id="urn:pya:source:prod", material_ids=["urn:pya:material:prod"])
+        fields = [field("identity.name", {"source_id": "urn:pya:source:prod",
+                                          "material_id": "urn:pya:material:prod"})]
+        # First with the terms, authority and recorder of the fixture, then without them.
+        for fixture_authority in (True, False):
+            with self.subTest(fixture_authority=fixture_authority):
+                if not fixture_authority:
+                    d["source"]["terms_ref"] = "https://vendor.example/terms"
+                    d["authority"].update(authority_ref="https://vendor.example/permission",
+                                          recorded_by="urn:pya:recorder:forged")
+                self.assertTrue(evaluate(reg, request(fields, product=d["product_id"])).allowed)
+                verdict = evaluate(reg, request(fields, product=d["product_id"], production=True))
+                self.assertEqual(verdict.reasons, ("production_not_supported",))
+                self.assertEqual((verdict.allowed, verdict.decision_refs), (False, ()))
+
 
 class InvalidInputTests(unittest.TestCase):
     SENTINEL = "untrusted.caller_text_sentinel"
@@ -429,6 +476,27 @@ class InvalidInputTests(unittest.TestCase):
                 verdict = self.assert_denied_without_echo(reg, request([field("identity.name", ALPHA)]))
                 self.assertIn(verdict.reasons, (("registry_invalid",), ("input_not_plain_json",)))
 
+    def test_references_must_be_https_urls_with_a_host_name(self):
+        places = {
+            "terms": lambda reg, url: decision(reg, "alpha-identity", 2)["source"].update(terms_ref=url),
+            "authority": lambda reg, url: decision(reg, "alpha-identity", 2)["authority"].update(authority_ref=url),
+            "exclusion": lambda reg, url: reg["standing_exclusions"][0].update(authority_ref=url),
+        }
+        good = ("https://vendor.example", "https://vendor.example?id=1", "https://legal_docs.vendor.example/#/terms",
+                "https://vendor.example/legal/terms-of-use.html?lang=en&v=2#section-3",
+                "https://xn--bcher-kva.example:65535/a%20b/(c);d=~e")
+        bad = ("https://", "https:///terms", "https://?id=1", "https://:443/", "https://user:pass@vendor.example/",
+               "https://vendor.example:port/", "https://vendor.example:65536/", "https://vendor..example/",
+               "https://-vendor.example/", "https://vendor.example/a b", "https://vendor.example/%zz",
+               "https://vendor.example/{id}", "https://vendor.example/\n", "https://vendor.example/\u200b")
+        for name, put in places.items():
+            for urls, valid in ((good, True), (bad, False)):
+                for url in urls:
+                    with self.subTest(place=name, url=url):
+                        reg = registry()
+                        put(reg, url)
+                        self.assertIs(registry_errors(reg) == [], valid)
+
     def test_schema_lists_exactly_the_distinct_operations(self):
         schema = load_schema()
         self.assertEqual(tuple(schema["$defs"]["operation"]["enum"]), OPERATIONS)
@@ -472,6 +540,24 @@ class ExampleValidatorTests(unittest.TestCase):
             with self.subTest(mutation=mutate.__name__):
                 errors = self.run_on_copy(mutate)
                 self.assertTrue(any("source-decisions.json" in e for e in errors), errors)
+
+    def test_fixture_must_pass_the_registry_checks_of_the_evaluator(self):
+        def missing_predecessor(data):
+            del data["decisions"][0]
+
+        def missing_link(data):
+            del data["decisions"][1]["supersedes"]
+
+        def impossible_effective_date(data):
+            data["decisions"][1]["effective_from"] = "2026-02-30T00:00:00Z"
+
+        for mutate, message in (
+            (missing_predecessor, "supersedes refers to an unknown decision revision"),
+            (missing_link, "revision does not supersede the one before it"),
+            (impossible_effective_date, "invalid timestamp"),
+        ):
+            with self.subTest(mutation=mutate.__name__):
+                self.assertEqual(self.run_on_copy(mutate), ["synthetic/source-decisions.json: " + message])
 
 
 if __name__ == "__main__":

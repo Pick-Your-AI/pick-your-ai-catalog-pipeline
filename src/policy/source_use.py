@@ -10,8 +10,8 @@ excluded, or based only on public availability or an upstream code license.
 An invalid registry or request denies everything.
 
 Reasons are fixed codes with field indexes. They never echo caller text.
-This module performs no network access, retrieval or publication. A synthetic
-decision never satisfies a production request.
+This module performs no network access, retrieval or publication. The registry
+is synthetic only, so every production request is denied.
 """
 from __future__ import annotations
 
@@ -129,6 +129,9 @@ def registry_errors(registry):
         if key in seen:
             errors.append("duplicate decision id and revision")
         seen.add(key)
+        # The schema type "integer" also accepts 2.0, which would end up in decision_refs.
+        if type(decision["revision"]) is not int:
+            errors.append("revision is not an integer")
         status_by_key[key] = decision["status"]
         if decision["status"] == "active":
             if decision["id"] in active_ids:
@@ -161,6 +164,11 @@ def registry_errors(registry):
                 decision["synthetic"] is not True
                 or not decision["id"].startswith(SYNTHETIC_PREFIX)):
             errors.append("synthetic registry holds a decision not marked synthetic")
+    ordered = sorted(registry["decisions"], key=lambda item: (item["id"], item["revision"]))
+    for earlier, later in zip(ordered, ordered[1:]):
+        if later["id"] == earlier["id"] and later.get("supersedes") != {
+                "id": earlier["id"], "revision": earlier["revision"]}:
+            errors.append("revision does not supersede the one before it")
     for decision in registry["decisions"]:
         link = decision.get("supersedes")
         if link is None:
@@ -311,4 +319,7 @@ def evaluate(registry, request):
                 notices.update((ref[0], notice) for notice in notice_ids)
     if reasons:
         return Verdict(False, tuple(reasons))
+    if request["production"]:
+        # No registry of real decisions is accepted yet, so nothing can clear production.
+        return _deny("production_not_supported")
     return Verdict(True, (), tuple(sorted(refs)), tuple(sorted(notices)))
