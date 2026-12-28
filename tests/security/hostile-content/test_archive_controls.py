@@ -2,6 +2,7 @@
 import io
 import stat
 import struct
+import tarfile
 import unittest
 import warnings
 import zipfile
@@ -45,6 +46,43 @@ def info(name, mode=None, compress_type=zipfile.ZIP_DEFLATED):
     if mode is not None:
         entry.external_attr = mode << 16
     return entry
+
+
+def make_tar(name, payload, fmt):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=fmt) as archive:
+        entry = tarfile.TarInfo(name)
+        entry.size = len(payload)
+        archive.addfile(entry, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+def make_v7_tar(name, payload):
+    raw = bytearray(make_tar(name, payload, tarfile.USTAR_FORMAT))
+    raw[257:512] = b"\x00" * (512 - 257)
+    chksum = 256 + sum(raw[:148]) + sum(raw[156:512])
+    raw[148:156] = f"{chksum:06o}\x00 ".encode("ascii")
+    return bytes(raw)
+
+
+class _NonSeekableWriter:
+    def __init__(self):
+        self._buf = io.BytesIO()
+
+    def write(self, data):
+        return self._buf.write(data)
+
+    def flush(self):
+        return None
+
+    def seekable(self):
+        return False
+
+    def tell(self):
+        return self._buf.tell()
+
+    def getvalue(self):
+        return self._buf.getvalue()
 
 
 class ArchiveTests(unittest.TestCase):
@@ -161,6 +199,150 @@ class ArchiveTests(unittest.TestCase):
         self.refuse(data, "member_not_found", member="d/y.json")
         self.refuse(data, "member_not_found", member=123)
         self.refuse(data, "member_not_regular", member="d/")
+
+    def test_spoofed_compress_size_bomb_is_refused(self):
+        bomb = bytearray(make_zip([("bomb.json", b"0" * (1024 * 1024))]))
+        self.assertLess(len(bomb), 2048)
+        central = bomb.rfind(b"PK\x01\x02")
+        # Spoof Central Directory compress_size larger than the archive bytes
+        # so the declared ratio drops below the default 100:1 limit.
+        struct.pack_into("<I", bomb, central + 20, 20_000)
+        self.refuse(bytes(bomb), "compression_ratio")
+        self.refuse(bytes(bomb), "compression_ratio", member="bomb.json")
+
+        # Spoofing both local and central compress_size must still be refused.
+        local = bomb.find(b"PK\x03\x04")
+        struct.pack_into("<I", bomb, local + 18, 20_000)
+        self.refuse(bytes(bomb), "compression_ratio")
+        self.refuse(bytes(bomb), "compression_ratio", member="bomb.json")
+
+        # Even when a large sibling member makes len(archive) > spoofed
+        # compress_size, the bomb member's physical byte span still bounds it.
+        pad = bytes((i * 73 + 19) & 0xFF for i in range(65_536))
+        paired = bytearray(make_zip([
+            (info("bomb.json", compress_type=zipfile.ZIP_DEFLATED), b"0" * (1024 * 1024)),
+            (info("pad.bin", compress_type=zipfile.ZIP_STORED), pad),
+        ]))
+        self.assertGreater(len(paired), 65_536)
+        first_cd = paired.find(b"PK\x01\x02")
+        struct.pack_into("<I", paired, first_cd + 20, 20_000)
+        self.refuse(bytes(paired), "compression_ratio")
+        self.refuse(bytes(paired), "compression_ratio", member="bomb.json")
+
+        # Even a large archive comment after EOCD cannot disguise a spoofed
+        # compress_size because available payload bytes stop at start_dir.
+        commented_buf = io.BytesIO()
+        with zipfile.ZipFile(commented_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("bomb.json", b"0" * (1024 * 1024))
+            zf.comment = b"c" * 40_000
+        commented = bytearray(commented_buf.getvalue())
+        self.assertGreater(len(commented), 40_000)
+        cd = commented.rfind(b"PK\x01\x02")
+        struct.pack_into("<I", commented, cd + 20, 20_000)
+        self.refuse(bytes(commented), "compression_ratio")
+        self.refuse(bytes(commented), "compression_ratio", member="bomb.json")
+
+        # Deflated member declaring a larger uncompressed size than it emits
+        # is refused while reading.
+        inflated = bytearray(make_zip([("x.json", b'{"synthetic": true}')], zipfile.ZIP_DEFLATED))
+        cd = inflated.rfind(b"PK\x01\x02")
+        struct.pack_into("<I", inflated, cd + 24, 200)
+        self.refuse(bytes(inflated), "member_size_mismatch", member="x.json")
+
+    def test_overlapping_and_out_of_bounds_compress_size_are_refused(self):
+        # Single non-bomb member with spoofed compress_size past Central Directory.
+        single = bytearray(make_zip([("a.json", b'{"ok":true}')], zipfile.ZIP_STORED))
+        cd = single.rfind(b"PK\x01\x02")
+        struct.pack_into("<I", single, cd + 20, 50_000)
+        self.refuse(bytes(single), "archive_malformed")
+
+        # First member's spoofed compress_size overlaps the second member.
+        two = bytearray(make_zip([
+            ("a.json", b'{"a":1}'),
+            ("b.json", b'{"b":2}'),
+        ], zipfile.ZIP_STORED))
+        first_cd = two.find(b"PK\x01\x02")
+        struct.pack_into("<I", two, first_cd + 20, 200)
+        self.refuse(bytes(two), "member_overlap")
+
+        # Non-empty member cannot declare zero compressed bytes.
+        zero_cs = bytearray(make_zip([("small.json", b'{"a":1}')], zipfile.ZIP_STORED))
+        cd = zero_cs.rfind(b"PK\x01\x02")
+        struct.pack_into("<I", zero_cs, cd + 20, 0)
+        self.refuse(bytes(zero_cs), "archive_malformed")
+
+    def test_renamed_nested_tar_archives_are_refused(self):
+        payload = b'{"synthetic": "' + SENTINEL.encode() + b'"}'
+        cases = (
+            ("ustar", make_tar("inner.json", payload, tarfile.USTAR_FORMAT)),
+            ("pax", make_tar("inner.json", payload, tarfile.PAX_FORMAT)),
+            ("gnu", make_tar("inner.json", payload, tarfile.GNU_FORMAT)),
+            ("v7", make_v7_tar("inner.json", payload)),
+        )
+        for label, tar_bytes in cases:
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                with self.subTest(format=label, compression=compression):
+                    data = make_zip([("payload.bin", tar_bytes)], compression)
+                    self.refuse(data, "nested_archive", member="payload.bin")
+
+        # Explicit .tar suffix is refused before reading member content.
+        ustar_bytes = make_tar("inner.json", payload, tarfile.USTAR_FORMAT)
+        self.refuse(make_zip([("nested.tar", ustar_bytes)], zipfile.ZIP_STORED), "nested_archive")
+
+        # Non-standard GNU version bytes with a valid TAR checksum are refused.
+        alt_gnu = bytearray(make_tar("inner.json", payload, tarfile.GNU_FORMAT))
+        alt_gnu[257:265] = b"ustar \x00\x00"
+        chksum = 256 + sum(alt_gnu[:148]) + sum(alt_gnu[156:512])
+        alt_gnu[148:156] = f"{chksum:06o}\x00 ".encode("ascii")
+        self.refuse(make_zip([("alt.bin", bytes(alt_gnu))], zipfile.ZIP_STORED),
+                    "nested_archive", member="alt.bin")
+
+    def test_benign_archives_and_ustar_text_have_no_false_positives(self):
+        # Plain JSON text containing "ustar " at byte offset 257 is not a TAR header.
+        prefix = b'{"note":"'
+        text_payload = prefix + b"a" * (257 - len(prefix)) + b"ustar " + b"b" * 300 + b'"}'
+        self.assertEqual(text_payload[257:263], b"ustar ")
+        text_zip = make_zip([("notes.json", text_payload)])
+        self.assertEqual(read_zip_member(text_zip, "notes.json"), text_payload)
+
+        # Empty archive and empty regular members (stored and deflated) stay valid.
+        self.assertEqual(inspect_zip(make_zip([])), ())
+        for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            empty_zip = make_zip([("empty.json", b"")], compression)
+            self.assertEqual(read_zip_member(empty_zip, "empty.json"), b"")
+
+        # ZIP64 extra fields in local and central headers stay valid.
+        z64_buf = io.BytesIO()
+        with zipfile.ZipFile(z64_buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            with archive.open("zip64.json", "w", force_zip64=True) as stream:
+                stream.write(b'{"zip64": true}')
+        self.assertEqual(read_zip_member(z64_buf.getvalue(), "zip64.json"), b'{"zip64": true}')
+
+        # Streaming ZIP with data descriptors (flag bit 3) stays valid.
+        writer = _NonSeekableWriter()
+        with zipfile.ZipFile(writer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("first.json", b'{"n": 1}')
+            archive.writestr("second.json", b'{"n": 2}')
+        streamed = writer.getvalue()
+        self.assertEqual(read_zip_member(streamed, "first.json"), b'{"n": 1}')
+        self.assertEqual(read_zip_member(streamed, "second.json"), b'{"n": 2}')
+
+        # Central directory entries listed in reverse physical order stay valid
+        # and keep their central-directory order in inspect_zip().
+        ordered_zip = make_zip([("a.json", b'{"a": 1}'), ("b.json", b'{"b": 2}')], zipfile.ZIP_STORED)
+        first_cd = ordered_zip.find(b"PK\x01\x02")
+        second_cd = ordered_zip.find(b"PK\x01\x02", first_cd + 4)
+        eocd = ordered_zip.rfind(b"PK\x05\x06")
+        reversed_cd_zip = (
+            ordered_zip[:first_cd]
+            + ordered_zip[second_cd:eocd]
+            + ordered_zip[first_cd:second_cd]
+            + ordered_zip[eocd:]
+        )
+        members = inspect_zip(reversed_cd_zip)
+        self.assertEqual([m.name for m in members], ["b.json", "a.json"])
+        self.assertEqual(read_zip_member(reversed_cd_zip, "a.json"), b'{"a": 1}')
+        self.assertEqual(read_zip_member(reversed_cd_zip, "b.json"), b'{"b": 2}')
 
 
 if __name__ == "__main__":
