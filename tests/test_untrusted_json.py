@@ -1,6 +1,5 @@
 """Offline adversarial tests for the non-executing JSON boundary."""
 from decimal import Decimal
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +8,7 @@ import unittest
 from textwrap import dedent
 
 from src.security.input_controls import UnsafeJSONError, parse_untrusted_json
+from tests.subprocess_environment import child_environment
 
 
 class UntrustedJSONTests(unittest.TestCase):
@@ -43,17 +43,7 @@ class UntrustedJSONTests(unittest.TestCase):
             """
         )
         repository = Path(__file__).resolve().parents[1]
-        # Merge into the parent environment instead of replacing it: a
-        # replaced environment drops variables the child interpreter needs
-        # to start on some platforms (SystemRoot for Winsock on Windows,
-        # via unittest.mock -> socket). PYTHONTRACEMALLOC is dropped so a
-        # tracer enabled by the parent's startup hook cannot inflate the
-        # child's measured peak (#188; same pattern as
-        # tests/test_preparse_node_budget.py).
-        environment = dict(os.environ)
-        environment.pop("PYTHONTRACEMALLOC", None)
-        environment["PYTHONPATH"] = str(repository)
-        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        environment = child_environment(PYTHONPATH=str(repository), PYTHONDONTWRITEBYTECODE="1")
         result = subprocess.run(
             (sys.executable, "-c", script, container),
             check=True,
