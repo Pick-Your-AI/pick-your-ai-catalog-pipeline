@@ -24,7 +24,7 @@ When the repository is available, clone it or use a fork. Early contributors wit
 
 A pull request should explain the problem, the resulting behavior, the relevant plan/issue IDs, evidence and contract implications, actual verification results, and any remaining acceptance criteria. Link exact upstream artifacts and revisions when the change depends on research or shared contracts.
 
-Every PR into `main` requires the independent approval and latest-push approval specified by organization policy, together with the checks actually configured on the repository. Do not bypass required approval or claim that the author approved their own work. Initial creation of an empty repository is a bootstrap operation, not evidence that later changes are exempt from review. Any exception must have explicit applicable authority and an accurate audit trail.
+Every PR into `main` requires approvals from two different reviewers other than the author and latest-push approval under organization policy, together with the checks actually configured on the repository. Do not bypass required approval or claim that the author approved their own work. Initial creation of an empty repository is a bootstrap operation, not evidence that later changes are exempt from review. Any exception must have explicit applicable authority and an accurate audit trail.
 
 Use `Refs #123` for a partial delivery. Use a closing directive only when the merge will satisfy every acceptance criterion and required receiving handoff. Check the PR body, commit messages and manually linked issues before merging; prose that negates a closing keyword does not reliably prevent GitHub from closing an issue.
 
