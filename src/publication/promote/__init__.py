@@ -223,22 +223,26 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
     if any(type(name) is not str or type(body) is not bytes for name, body in objects.items()):
         raise PromotionError("signature and objects must be bytes")
     channel, candidate = packet["channel"], packet["candidate_id"]
-    # 1. Obsolete, revoked and replayed candidates, before invoking any gate.
+    # 1. Revoked, obsolete and stale-pointer checks before invoking any gate.
     current = store.current(channel)
     if store.is_revoked(candidate):
         return _refuse("candidate_revoked", packet)
-    if current is not None and current["candidate_id"] == candidate \
-            and current["manifest_sha256"] == packet["manifest_sha256"]:
-        return {"outcome": "already_current", "reason": None, "channel": channel,
-                "candidate_id": candidate, "synthetic": True}
-    if current is not None and packet["sequence"] <= current["sequence"]:
-        return _refuse("obsolete_sequence", packet)
     expected = packet["expected_current"]
-    current_key = None if current is None else (current["candidate_id"], current["sequence"])
-    expected_key = None if expected is None else (expected["candidate_id"], expected["sequence"])
-    if current_key != expected_key:
-        return _refuse("stale_pointer", packet)
-    # 2. Hash and signature checks before anything is uploaded.
+    is_current_retry = (
+        current is not None
+        and current["candidate_id"] == candidate
+        and current["manifest_sha256"] == packet["manifest_sha256"]
+        and current["sequence"] == packet["sequence"]
+        and (expected is None or expected["sequence"] < packet["sequence"])
+    )
+    if not is_current_retry:
+        if current is not None and packet["sequence"] <= current["sequence"]:
+            return _refuse("obsolete_sequence", packet)
+        current_key = None if current is None else (current["candidate_id"], current["sequence"])
+        expected_key = None if expected is None else (expected["candidate_id"], expected["sequence"])
+        if current_key != expected_key:
+            return _refuse("stale_pointer", packet)
+    # 2. Hash and signature checks before anything is uploaded or acknowledged.
     if _sha256(manifest) != packet["manifest_sha256"]:
         return _refuse("manifest_hash_mismatch", packet)
     if not _gate(gates.verify_signature, manifest, signature):
@@ -254,6 +258,18 @@ def promote(store: SyntheticMemoryStore, packet: Mapping[str, Any], manifest: by
         return _refuse("approvers_not_authorized", packet)
     if not _gate(gates.rights_active, packet["rights_decision_refs"], channel):
         return _refuse("rights_not_active", packet)
+    if is_current_retry:
+        latest = store.current(channel)
+        if store.is_revoked(candidate):
+            return _refuse("candidate_revoked", packet)
+        if latest is None or latest["candidate_id"] != candidate \
+                or latest["manifest_sha256"] != packet["manifest_sha256"] \
+                or latest["sequence"] != packet["sequence"]:
+            if latest is not None and packet["sequence"] <= latest["sequence"]:
+                return _refuse("obsolete_sequence", packet)
+            return _refuse("stale_pointer", packet)
+        return {"outcome": "already_current", "reason": None, "channel": channel,
+                "candidate_id": candidate, "synthetic": True}
     # 4. Upload immutable objects. None is discoverable until the pointer moves.
     try:
         for entry in entries:

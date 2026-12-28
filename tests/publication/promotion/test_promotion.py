@@ -175,9 +175,115 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual(run(store, one)["outcome"], "already_current")
         two = candidate("two", 2, expected={"candidate_id": "urn:pya:synthetic:candidate:one", "sequence": 1})
         run(store, two)
+        self.assertEqual(run(store, two)["outcome"], "already_current")
         retry = run(store, one)
         self.assertEqual((retry["outcome"], retry["reason"]), ("refused", "obsolete_sequence"))
         self.assertEqual(store.current(CHANNEL)["candidate_id"], "urn:pya:synthetic:candidate:two")
+
+    def test_already_current_retry_verifies_manifest_signature_objects_sequence_and_gates(self):
+        store = FailingStore(fail_on_put=0)
+        one = candidate("one", 1)
+        self.assertEqual(run(store, one)["outcome"], "promoted")
+        prior = store.current(CHANNEL)
+
+        # A legitimate identical retry succeeds without writing to the store.
+        store.fail_on_put, store.puts = 1, 0
+        self.assertEqual(run(store, one), {
+            "outcome": "already_current", "reason": None, "channel": CHANNEL,
+            "candidate_id": one[0]["candidate_id"], "synthetic": True,
+        })
+        self.assertEqual(store.puts, 0)
+        store.fail_on_put = 0
+
+        packet, manifest, signature, bodies = one
+        tampered_manifest = json.dumps({
+            "schema_version": MANIFEST_VERSION, "synthetic": True,
+            "candidate_id": packet["candidate_id"],
+            "objects": [{"name": "evil.json", "sha256": "0" * 64, "bytes": 1}],
+        }, sort_keys=True).encode()
+        same_len_corrupt = dict(bodies, **{"catalog.json": b"X" * len(bodies["catalog.json"])})
+        diff_len_corrupt = dict(bodies, **{"catalog.json": b"changed"})
+        missing_object = {"catalog.json": bodies["catalog.json"]}
+        extra_object = dict(bodies, **{"extra.json": b"x"})
+
+        refusals = (
+            ("tampered_manifest", packet, tampered_manifest, signature, bodies, gates(), "manifest_hash_mismatch"),
+            ("empty_signature", packet, manifest, b"", bodies, gates(), "signature_not_verified"),
+            ("bad_signature", packet, manifest, b"toy-sig:" + b"0" * 64, bodies, gates(), "signature_not_verified"),
+            ("verify_gate_false", packet, manifest, signature, bodies,
+             gates(verify_signature=lambda m, s: False), "signature_not_verified"),
+            ("empty_objects", packet, manifest, signature, {}, gates(), "object_set_mismatch"),
+            ("missing_object", packet, manifest, signature, missing_object, gates(), "object_set_mismatch"),
+            ("extra_object", packet, manifest, signature, extra_object, gates(), "object_set_mismatch"),
+            ("corrupt_same_len", packet, manifest, signature, same_len_corrupt, gates(), "object_hash_mismatch"),
+            ("corrupt_diff_len", packet, manifest, signature, diff_len_corrupt, gates(), "object_hash_mismatch"),
+            ("approvers_refused", packet, manifest, signature, bodies,
+             gates(approvers_authorized=lambda a, c: False), "approvers_not_authorized"),
+            ("rights_refused", packet, manifest, signature, bodies,
+             gates(rights_active=lambda r, c: False), "rights_not_active"),
+            ("higher_sequence", dict(packet, sequence=99), manifest, signature, bodies, gates(), "stale_pointer"),
+            ("impossible_expected_seq",
+             dict(packet, expected_current={"candidate_id": "urn:pya:synthetic:candidate:wrong", "sequence": 42}),
+             manifest, signature, bodies, gates(), "obsolete_sequence"),
+            ("equal_expected_seq",
+             dict(packet, expected_current={"candidate_id": packet["candidate_id"], "sequence": 1}),
+             manifest, signature, bodies, gates(), "obsolete_sequence"),
+            ("combined_forgery",
+             dict(packet, sequence=99,
+                  expected_current={"candidate_id": "urn:pya:synthetic:candidate:wrong", "sequence": 42}),
+             tampered_manifest, b"", {},
+             Gates(lambda m, s: False, lambda a, c: False, lambda r, c: False), "stale_pointer"),
+        )
+        for label, pkt, man, sig, objs, g, expected_reason in refusals:
+            with self.subTest(case=label):
+                result = promote(store, pkt, man, sig, objs, g)
+                self.assertEqual((result["outcome"], result["reason"]), ("refused", expected_reason))
+                self.assertEqual(store.current(CHANNEL), prior)
+
+        # Lower sequence for the same current candidate is refused as obsolete_sequence.
+        store_seq2 = SyntheticMemoryStore()
+        at_seq2 = candidate("one", 2)
+        self.assertEqual(run(store_seq2, at_seq2)["outcome"], "promoted")
+        self.assertEqual(run(store_seq2, at_seq2)["outcome"], "already_current")
+        lower_seq = (dict(at_seq2[0], sequence=1), at_seq2[1], at_seq2[2], at_seq2[3])
+        result = run(store_seq2, lower_seq)
+        self.assertEqual((result["outcome"], result["reason"]), ("refused", "obsolete_sequence"))
+
+    def test_retry_refuses_when_revoked_or_superseded_during_gate(self):
+        store = SyntheticMemoryStore()
+        one = candidate("one", 1)
+        self.assertEqual(run(store, one)["outcome"], "promoted")
+
+        # Revoked after promotion cannot return already_current.
+        revoked_store = SyntheticMemoryStore()
+        self.assertEqual(run(revoked_store, one)["outcome"], "promoted")
+        revoked_store.mark_revoked(one[0]["candidate_id"])
+        self.assertEqual(
+            (run(revoked_store, one)["outcome"], run(revoked_store, one)["reason"]),
+            ("refused", "candidate_revoked"),
+        )
+
+        # Revoked while verifying a retry cannot return already_current.
+        mid_revoke_store = SyntheticMemoryStore()
+        self.assertEqual(run(mid_revoke_store, one)["outcome"], "promoted")
+
+        def verify_and_revoke(manifest_bytes, signature_bytes):
+            mid_revoke_store.mark_revoked(one[0]["candidate_id"])
+            return toy_verify(manifest_bytes, signature_bytes)
+
+        result = run(mid_revoke_store, one, gates(verify_signature=verify_and_revoke))
+        self.assertEqual((result["outcome"], result["reason"]), ("refused", "candidate_revoked"))
+
+        # Superseded by a newer release while verifying a retry refuses as obsolete_sequence.
+        two = candidate("two", 2, expected={"candidate_id": one[0]["candidate_id"], "sequence": 1})
+
+        def verify_and_supersede(manifest_bytes, signature_bytes):
+            self.assertEqual(run(store, two)["outcome"], "promoted")
+            return toy_verify(manifest_bytes, signature_bytes)
+
+        result = run(store, one, gates(verify_signature=verify_and_supersede))
+        self.assertEqual((result["outcome"], result["reason"]), ("refused", "obsolete_sequence"))
+        self.assertEqual(read_current(store, CHANNEL, toy_verify)["candidate_id"], two[0]["candidate_id"])
 
     def test_revoked_candidate_cannot_be_promoted_or_retried(self):
         store = SyntheticMemoryStore()
