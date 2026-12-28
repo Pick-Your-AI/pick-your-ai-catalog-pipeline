@@ -104,6 +104,8 @@ def _json_bytes(value: bytes) -> None:
         parsed = json.loads(value.decode("utf-8"), object_pairs_hook=_pairs,
                             parse_int=_integer, parse_float=_reject_number,
                             parse_constant=_reject_number)
+    except ChainError:
+        raise  # Keep the specific message; ChainError is also a ValueError.
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise ChainError("Invalid or unsupported JSON bytes") from exc
     if type(parsed) is not dict:

@@ -117,6 +117,19 @@ class AuditChainTest(unittest.TestCase):
             with self.subTest(affected=value), self.assertRaises(chain.ChainError):
                 self.add(objects={OBJECT: value})
 
+    def test_rejected_json_names_the_rule_it_broke(self):
+        # 19.99 is valid JSON. Calling it invalid hides the way to fix it.
+        long_integer = b'9' * (chain.MAX_INTEGER_DIGITS + 1)
+        cases = [(b'{"price":19.99}', "explicit decimal strings"),
+                 (b'{"price":NaN}', "explicit decimal strings"),
+                 (b'{"a":1,"a":2}', "Duplicate JSON key"),
+                 (b'{"n":' + long_integer + b'}', "Integer precision limit"),
+                 (b'{"a":1,}', "Invalid or unsupported JSON bytes")]
+        for value, message in cases:
+            with self.subTest(message=message, value=value[:16]), \
+                    self.assertRaisesRegex(chain.ChainError, message):
+                self.add(event=value)
+
     def test_depth_nodes_precision_and_byte_bounds(self):
         accepted = ('{"n":' + '9' * chain.MAX_INTEGER_DIGITS + '}').encode()
         self.check(self.add(event=accepted), self.add(event=accepted))
