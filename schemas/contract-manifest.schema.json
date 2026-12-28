@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/synthetic/schemas/contract-manifest.schema.json",
+  "title": "Pipeline contract manifest (synthetic draft, CP-02.03)",
+  "description": "Lists the wire versions of one contract, how each version is read, and the migrations between versions. A draft proposal. It never changes the frozen builder v1 contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "manifest_id", "contract_id", "versions", "changes", "migrations"],
+  "properties": {
+    "schema_version": {"const": "catalog-pipeline-contract-manifest-draft-0.1.0"},
+    "synthetic": {"const": true},
+    "manifest_id": {"type": "string", "pattern": "^urn:pya:synthetic:[a-z0-9][a-z0-9:._-]*$"},
+    "contract_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+    "versions": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["version", "status", "frozen"],
+        "properties": {
+          "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "status": {"enum": ["supported", "deprecated", "retired"]},
+          "frozen": {"type": "boolean", "description": "A frozen version is never a migration target and is never edited."}
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "from_version", "to_version", "compatibility_class", "migration_id"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "from_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "to_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "compatibility_class": {"enum": ["additive_pipeline", "breaking_shared_wire"]},
+          "migration_id": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "migrations": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "from_version", "to_version", "transform_version", "reversible", "steps", "consumer_acceptance"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "from_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "to_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "transform_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+          "reversible": {"type": "boolean"},
+          "steps": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["op", "field"],
+              "properties": {
+                "op": {"enum": ["rename", "drop"]},
+                "field": {"type": "string", "minLength": 1},
+                "to": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "consumer_acceptance": {
+            "type": "object", "additionalProperties": false,
+            "required": ["status", "ref", "synthetic"],
+            "properties": {
+              "status": {"enum": ["not_accepted", "accepted"]},
+              "ref": {"type": ["string", "null"]},
+              "synthetic": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    }
+  }
+}
