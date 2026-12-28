@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Iterable, Iterator
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 LLMS_TXT = "llms.txt"
@@ -61,6 +61,7 @@ FREE_TEXT_FIELD = re.compile(r"^\s*-\s*type:\s*(?:textarea|input)\s*$", re.M)
 BRAND_VARIANT = re.compile(r"(?i)(?<![\w/.-])pick[\s_]*your[\s_]*a\.?i\b(?![\w/-])|(?<![\w/.-])pickyourai\b(?![\w./-])")
 LINK = re.compile(r"\[(?P<label>[^\]]+)\]\((?P<target>[^)\s]+)\)")
 LIST_ENTRY = re.compile(r"^- \[[^\]]+\]\([^)\s]+\)(?::\s+\S.*)?$")
+_GITHUB_REPO = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,58 @@ def _anchors(markdown: str) -> set[str]:
             seen[slug] = count + 1
             anchors.add(slug if count == 0 else f"{slug}-{count}")
     return anchors
+
+
+def _is_allowed_org_url(target: str) -> bool:
+    """Return True only when `target` is a clean HTTPS URL under `ORG_PREFIX`."""
+    if not target.startswith(ORG_PREFIX) or "\\" in target:
+        return False
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in target):
+        return False
+    parts = urlsplit(target)
+    if parts.scheme != "https" or parts.netloc != "github.com":
+        return False
+    if not parts.path.startswith("/Pick-Your-AI/"):
+        return False
+
+    # Decode up to 5 layers of percent-encoding so single- or multi-encoded
+    # dot-segments, slashes, backslashes, or control characters cannot bypass
+    # path-prefix validation.
+    layers = [parts.path]
+    current = parts.path
+    for _ in range(5):
+        decoded = unquote(current)
+        if decoded == current:
+            break
+        layers.append(decoded)
+        current = decoded
+    else:
+        if unquote(current) != current:
+            return False
+
+    for raw_seg in parts.path.split("/"):
+        seg = raw_seg
+        for _ in range(5):
+            decoded_seg = unquote(seg)
+            if "/" in decoded_seg or "\\" in decoded_seg:
+                return False
+            if decoded_seg == seg:
+                break
+            seg = decoded_seg
+
+    for layer in layers:
+        if "\\" in layer or "//" in layer:
+            return False
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in layer):
+            return False
+        if any(seg in (".", "..") for seg in layer.split("/")):
+            return False
+
+    non_empty = [seg for seg in parts.path.split("/") if seg]
+    if len(non_empty) < 2 or non_empty[0] != "Pick-Your-AI":
+        return False
+    repo = non_empty[1]
+    return repo not in (".", "..") and bool(_GITHUB_REPO.fullmatch(repo))
 
 
 def check_llms_txt(root: Path = ROOT) -> list[str]:
@@ -158,11 +211,18 @@ def check_llms_txt(root: Path = ROOT) -> list[str]:
 
     for match in LINK.finditer(text):
         target = match.group("target")
-        parts = urlsplit(target)
+        try:
+            parts = urlsplit(target)
+        except ValueError:
+            problems.append(f"{LLMS_TXT}: malformed link: {target}")
+            continue
         if parts.scheme or parts.netloc:
-            if not target.startswith(ORG_PREFIX):
+            if not _is_allowed_org_url(target):
                 problems.append(f"{LLMS_TXT}: external link outside {ORG_PREFIX}: {target}")
-            if parts.path.lower().endswith((".json", ".jsonl", ".ndjson", ".csv")):
+            path = parts.path
+            while (decoded := unquote(path)) != path:  # every pass shortens the path
+                path = decoded
+            if path.lower().endswith((".json", ".jsonl", ".ndjson", ".csv")):
                 problems.append(f"{LLMS_TXT}: advertises a data export URL that no accepted release provides: {target}")
             continue
         if target.startswith("#") or target.startswith("/"):
@@ -207,11 +267,11 @@ def _linked_paths(markdown: str, base: Path, root: Path) -> set[str]:
     linked: set[str] = set()
     for match in LINK.finditer(markdown):
         target = match.group("target").partition("#")[0]
-        if target and not urlsplit(target).scheme:
-            try:
+        try:
+            if target and not urlsplit(target).scheme:
                 linked.add((base / target).resolve().relative_to(root.resolve()).as_posix())
-            except ValueError:
-                continue
+        except ValueError:  # a malformed link, or one that leaves the repository
+            continue
     return linked
 
 
@@ -311,7 +371,7 @@ def scan_text(text: str) -> list[tuple[str, str]]:
             decoded = base64.b64decode(token + "=" * (-len(token) % 4), validate=True).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             continue
-        if decoded.isprintable() and any(True for _ in _directives(decoded)):
+        if all(ch.isprintable() or ch in "\r\n\t" for ch in decoded) and any(True for _ in _directives(decoded)):
             hits.append(("encoded_payload", token))
     return [(category, _bounded(excerpt)) for category, excerpt in hits]
 
