@@ -121,28 +121,48 @@ def authorize(request: dict, grants: list, *, now: str, policy: dict | None = No
 
 _SENSITIVE = r"(?:authorization|cookie|token|secret|password|api[-_]?key|signature|credential)"
 _SENSITIVE_KEY = re.compile("(?i)" + _SENSITIVE)
-_SIGNED_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"']*[?&](?:x-amz-signature|signature|sig|token|access_token|key)=[^\s\"']*")
+# Only a signed URL sets group 1. Plain words and other URLs match too, so that the search moves past them.
+# Trying again from every letter inside them took quadratic time.
+_SIGNED_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*(?:://"
+                         r"(?:[^\s\"']*[?&](x-amz-signature|signature|sig|token|access_token|key)=)?[^\s\"']*)?")
+# RFC 3986 authority userinfo ("scheme://<userinfo>@host"); stops before path, query, fragment or delimiters.
+_USERINFO_URL = re.compile(r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)([^\s/\\?#'\"<>`]+)@")
+# "scheme://user:pa/ss@host": an unencoded delimiter in the password hides its "@" from the pattern above.
+# Digits or a delimiter right after the colon read as a port, so "https://host:8443/@handle" is left alone.
+_RAW_PASSWORD_URL = re.compile(
+    r"(?i)(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,63}://)[^\s/?#'\"<>`@:\[]*:"
+    r"(?![0-9]{1,5}\b|[\s/\\?#'\"<>`])[^\r\n@]{1,256}@(?:\S*@)?")
 _BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
-# "Name: value" where the name contains a sensitive word; the rest of the line is masked.
-_HEADER_LINE = re.compile(r"(?i)(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*" + _SENSITIVE + r"[A-Za-z0-9_-]*[ \t]*:)[^\r\n]*")
+# "Name: value" where the name contains a sensitive word; the rest of the line is masked. The lookahead finds the
+# word once. Trying every place it occurs in a long name took quadratic time.
+_HEADER_LINE = re.compile(r"(?i)(?<![A-Za-z0-9_-])((?=[A-Za-z0-9_-]*" + _SENSITIVE + r")[A-Za-z0-9_-]+[ \t]*:)[^\r\n]*")
 # "name=value" (query string or form body, scheme optional) where the name contains a sensitive word.
-_PARAM = re.compile(r"(?i)(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*" + _SENSITIVE + r"[A-Za-z0-9_.-]*=)[^&;\s\"'#]*")
+_PARAM = re.compile(r"(?i)(?<![A-Za-z0-9_.-])((?=[A-Za-z0-9_.-]*" + _SENSITIVE + r")[A-Za-z0-9_.-]+=)[^&;\s\"'#]*")
 REDACTED = "[redacted]"
 
 
 def _redact_text(value: str, depth: int) -> str:
     stripped = value.strip()
-    if stripped[:1] in ("{", "["):
+    if (stripped[:1], stripped[-1:]) in (("{", "}"), ("[", "]")):
+        parsed, too_deep = None, False
         try:
             parsed = json.loads(stripped)
+        except RecursionError:
+            too_deep = True
         except ValueError:
-            parsed = None
+            pass
+        # Raise outside the handler so __cause__ and __context__ remain None.
+        if too_deep:
+            raise AuthorizationError("telemetry too deep")
         if isinstance(parsed, (dict, list)):
             return json.dumps(redact(parsed, depth + 1))
-    value = _SIGNED_URL.sub(REDACTED, value)
+    value = _SIGNED_URL.sub(lambda m: REDACTED if m.group(1) else m.group(), value)
+    value = _USERINFO_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
     value = _HEADER_LINE.sub(lambda m: m.group(1) + " " + REDACTED, value)
     value = _PARAM.sub(lambda m: m.group(1) + REDACTED, value)
-    return _BEARER.sub(REDACTED, value)
+    value = _BEARER.sub(REDACTED, value)
+    # Last, because this match can span other text. Earlier, it could swallow a name and leave part of its value visible.
+    return _RAW_PASSWORD_URL.sub(lambda m: m.group(1) + REDACTED + "@", value)
 
 
 def redact(value: object, _depth: int = 0) -> object:
@@ -150,11 +170,12 @@ def redact(value: object, _depth: int = 0) -> object:
 
     Covered: dict keys whose name contains a sensitive word (whole value masked);
     in strings, ``Name: value`` header lines and ``name=value`` parameters whose name
-    contains the same words, bearer/basic text, signed URLs, and strings that parse
-    as a JSON object or array (redacted and re-encoded). Not covered: other encodings
-    (for example base64 or XML), quoted non-JSON key/value text, and sensitive values
-    that do not follow a sensitive name. This is a draft filter for synthetic
-    fixtures, not proof that real telemetry is safe.
+    contains the same words, bearer/basic text, URL userinfo credentials, signed URLs,
+    and strings that parse as a JSON object or array (redacted and re-encoded). Not
+    covered: other encodings (for example base64 or XML), quoted non-JSON key/value
+    text, sensitive values that do not follow a sensitive name, and URL credentials
+    whose unencoded delimiters read as a host, port or path (``https://user:12/34@host``).
+    This is a draft filter for synthetic fixtures, not proof that real telemetry is safe.
     """
     if _depth > 16:
         raise AuthorizationError("telemetry too deep")
