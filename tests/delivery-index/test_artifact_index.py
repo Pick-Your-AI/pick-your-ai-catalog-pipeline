@@ -1,8 +1,10 @@
 """Synthetic-only delivery index and integrity tests (no IO or network)."""
 import copy
 import hashlib
+import itertools
 import unittest
 
+from src.delivery import replay
 from src.delivery.artifact_index import (IndexError_, check_single_manifest, etag,
                                          lookup, validate_index, verify_object, verify_ranges)
 
@@ -47,11 +49,42 @@ class DeliveryIndexTests(unittest.TestCase):
                 with self.assertRaises(IndexError_):
                     verify_ranges(e, parts)
 
+    def test_retried_empty_part_is_accepted_in_any_order(self):
+        # Two parts whose first attempt returned no bytes, next to their retries.
+        for parts in itertools.permutations([(0, b""), (0, BODY[:5]), (5, b""), (5, BODY[5:])]):
+            with self.subTest(parts=parts):
+                self.assertTrue(verify_ranges(entry(), parts)["verified"])
+
     def test_unknown_and_withheld_versions_unavailable(self):
         with self.assertRaises(IndexError_):
             lookup(index(), "synthetic:catalog", "r9")
         with self.assertRaises(IndexError_):
             lookup(index(), "synthetic:catalog", "r1", frozenset({"synthetic:catalog@r1"}))
+
+    def test_lookup_denies_identifiers_that_are_not_text(self):
+        for artifact_id, revision in ((None, "r1"), ("synthetic:catalog", 1), (["synthetic:catalog"], ["r1"])):
+            with self.subTest(artifact_id=artifact_id, revision=revision):
+                with self.assertRaisesRegex(IndexError_, "^version unavailable$"):
+                    lookup(index(), artifact_id, revision)
+
+    def test_withdrawn_version_is_never_served_whatever_shape_is_passed(self):
+        version = {"artifact_id": "synthetic:catalog", "revision": "r10"}
+        feed = {"schema_version": "0.1-draft", "stream_id": "synthetic:feed", "synthetic": True,
+                "publication_eligible": False, "events": [{
+                    "event_id": "synthetic:ev-1", "sequence": 1, "kind": "mandatory_withdrawal",
+                    "required_action": "withhold_and_purge", "affected_versions": [version],
+                    "public_explanation": "This catalog version must be withdrawn."}]}
+        withheld = replay(feed)["state"]["withheld_versions"]
+        doc = index([entry("r1"), entry("r10")])
+        for accepted in (withheld, tuple(withheld), set(withheld)):
+            self.assertEqual(lookup(doc, "synthetic:catalog", "r1", accepted)["revision"], "r1")
+            with self.assertRaisesRegex(IndexError_, "^version unavailable$"):
+                lookup(doc, "synthetic:catalog", "r10", accepted)
+        # The feed's own objects, pairs, an iterator that is already used up, one bare string, nothing.
+        for shape in ([version], {("synthetic:catalog", "r10")}, iter([]), withheld[0], None):
+            with self.subTest(shape=shape):
+                with self.assertRaisesRegex(IndexError_, "^invalid withheld versions$"):
+                    lookup(doc, "synthetic:catalog", "r10", shape)
 
     def test_pointer_and_mirror_stay_unauthorized(self):
         for key, value in (("current_pointer", "latest"), ("public_mirror", "enabled"),

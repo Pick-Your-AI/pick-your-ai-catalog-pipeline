@@ -47,8 +47,18 @@ def etag(entry: dict) -> str:
 
 
 def lookup(index: dict, artifact_id: str, revision: str, withheld: frozenset = frozenset()) -> dict:
-    """Return one entry or deny. A withheld or unknown version is never served."""
+    """Return one entry or deny. A withheld or unknown version is never served.
+
+    `withheld` is a collection of "artifact_id@revision" strings, such as the change
+    feed state's `withheld_versions`. Any other shape is refused: it could match
+    nothing and let a withdrawn version through.
+    """
     validate_index(index)
+    if not isinstance(artifact_id, str) or not isinstance(revision, str):
+        raise IndexError_("version unavailable")
+    if (not isinstance(withheld, (set, frozenset, list, tuple))
+            or not all(isinstance(version, str) for version in withheld)):
+        raise IndexError_("invalid withheld versions")
     if artifact_id + "@" + revision in withheld:
         raise IndexError_("version unavailable")
     for entry in index["entries"]:
@@ -87,7 +97,8 @@ def verify_ranges(entry: dict, parts: list) -> dict:
         validated.append((offset, bytes(chunk)))
     position = 0
     chunks = []
-    for offset, chunk in sorted(validated, key=lambda p: p[0]):
+    # An empty part sorts before data at the same offset, so arrival order never changes the result.
+    for offset, chunk in sorted(validated, key=lambda p: (p[0], len(p[1]))):
         if offset != position:
             raise IndexError_("range gap, overlap or invalid part")
         chunks.append(chunk)
