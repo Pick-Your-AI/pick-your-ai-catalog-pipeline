@@ -24,6 +24,7 @@ Repository-local entry point for [#120](https://github.com/Pick-Your-AI/pick-you
 | [Backlog](planning/project-backlog.json), [decisions](planning/decision-register.json), [coverage](planning/coverage-matrix.json), [release baseline](planning/release-manifest.json) | Stable local scope and decisions. Live issue state and ownership require GitHub readback. |
 | [Examples](examples/), [tests](tests/), [tools](scripts/), [offline modules](src/) | Synthetic fixtures and implementation checks, not accepted source-use or production receipts. |
 | [CES qualification](docs/pilots/ces-2027-source-qualification.md) | Dated source-specific no-fit evidence; not a feed approval. |
+| [Pilot qualification checklist](docs/pilots/qualification-harness.md) | Offline gate report for a pilot candidate; does not select a pilot or grant rights. |
 | [Glossary](GLOSSARY.md), [roadmap](ROADMAP.md), [agent entry point](llms.txt) | Local vocabulary reading guide, milestone rollup and agent-readable navigation. |
 
 The [agent-extracted report](https://github.com/Pick-Your-AI/Knowledge-Base/issues/5#issuecomment-7499794377) is a discovery aid. The record-kind and evidence-axis entries checked here match the cited draft schemas. The v0.1 record examples use `urn:pya:synthetic:*` identifiers. The evidence-assessment schema uses `synthetic:*` identifiers. The [glossary](GLOSSARY.md) records proposed `term.*` bindings.
