@@ -31,6 +31,9 @@ so the package uses an underscore.
   source-use reference receives the same missing-authority code. The receipt
   lists missing fields in supplied nested objects even when required top-level
   fields are absent. Other malformed field values receive `invalid_schema`.
+  `duplicate_path` also covers names that differ only in upper and lower case,
+  and a file whose path is a folder in another entry, such as `docs/spec` and
+  `docs/spec/a.json`.
   Error codes exclude submitted values.
 
 ## Synthetic example
