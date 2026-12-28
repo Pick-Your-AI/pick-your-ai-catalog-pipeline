@@ -194,6 +194,20 @@ class ProjectionTest(unittest.TestCase):
                 p, _ = build([field("a")], notices=bad_notices)
                 self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
 
+    def test_blank_notice_text_withholds_field_and_fails_schema(self):
+        for key in ("credit", "license", "change_indication"):
+            with self.subTest(key=key):
+                blank = {(U + "decision:a", "n1"): dict(NOTICE, **{key: " \t "})}
+                p, _ = build([field("a")], notices=blank)
+                self.assertEqual(p["fields"], [])
+                self.assertEqual(p["withheld"][0]["reasons"], ["required_notice_missing_or_incomplete"])
+                with self.assertRaisesRegex(ProjectionError, "mandatory_field_withheld"):
+                    build([field("a", mandatory=True)], notices=blank)
+
+                artifact, _ = build([field("a")])
+                artifact["notices"][0][key] = "   "
+                self.assertFalse(Draft202012Validator(SCHEMA).is_valid(artifact))
+
     def test_decision_without_reference_or_error_is_withheld(self):
         def no_refs(request):
             return Verdict(True)
@@ -275,6 +289,12 @@ class NoticeSurvivalTest(unittest.TestCase):
             changed["notices"][0][key] = changed["notices"][0][key] + "x"
             self.assertEqual(verify_notices(self.p, changed), [f"notice_{key}_changed"])
         self.assertEqual(verify_notices(self.p, {}), ["artifact_has_no_notices"])
+
+    def test_translation_requires_visible_change_text(self):
+        translated = json.loads(json.dumps(self.p))
+        translated["notices"][0]["change_indication"] = " \t "
+        self.assertEqual(verify_notices(self.p, translated, translated=True),
+                         ["notice_change_indication_missing"])
 
     def test_translation_may_change_only_the_change_text(self):
         translated = json.loads(json.dumps(self.p))
