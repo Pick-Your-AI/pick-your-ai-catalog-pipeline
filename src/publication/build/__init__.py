@@ -14,6 +14,7 @@ from __future__ import annotations
 from decimal import Decimal
 import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -125,6 +126,20 @@ def deterministic_gzip(data: bytes) -> bytes:
     body = compressor.compress(data) + compressor.flush()
     trailer = struct.pack("<II", zlib.crc32(data) & 0xFFFFFFFF, len(data) & 0xFFFFFFFF)
     return _GZIP_HEADER + body + trailer
+
+
+def _decompress_bounded(data: bytes, max_bytes: int) -> bytes | None:
+    """Decompress a gzip payload up to max_bytes, or return None on error or overflow."""
+    if max_bytes < 0 or not data:
+        return None
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+            expanded = stream.read(max_bytes + 1)
+    except (OSError, EOFError, ValueError, zlib.error):
+        return None
+    if len(expanded) > max_bytes:
+        return None
+    return expanded
 
 
 def _sha256(data: bytes) -> str:
@@ -346,13 +361,13 @@ def verify_snapshot(outputs: dict[str, bytes], *, expected_manifest_sha256: str)
         body = outputs[name]
         if len(body) != entry["bytes"] or _sha256(body) != entry["sha256"]:
             raise SnapshotError("Output bytes differ from the manifest")
-    try:
-        expanded = gzip.decompress(outputs["catalog.json.gz"])
-    except (OSError, EOFError, ValueError):
-        expanded = None
-    if expanded != outputs["catalog.json"]:
+    catalog = outputs["catalog.json"]
+    if len(catalog) > MAX_SOURCE_BYTES:
+        raise SnapshotError("Catalog is not a canonical synthetic catalog")
+    expanded = _decompress_bounded(outputs["catalog.json.gz"], len(catalog))
+    if expanded != catalog:
         raise SnapshotError("Compressed projection differs from the catalog")
-    records = _catalog_records(outputs["catalog.json"])
+    records = _catalog_records(catalog)
     record_hashes = [_sha256(canonical_bytes(record)) for record in records]
     expected_records = [
         {"id": r["id"], "revision": r["revision"], "sha256": h,
